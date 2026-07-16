@@ -110,6 +110,8 @@
     background: #6b4a4a; color: #ffd9d9; border-radius: 3px;
     padding: 1px 4px; margin-left: 4px; vertical-align: 1px; font-weight: 600;
   }
+  /* Automatable, but the supply chain bottoms out at something you dig up. */
+  .tag.mined { background: #3f5570; color: #cfe2ff; }
 
   .empty { color: var(--dim); padding: 40px; text-align: center; }
   code { background: var(--panel-2); padding: 2px 5px; border-radius: 4px; font-size: 12px; }
@@ -138,6 +140,7 @@
     <label class="chk"><input type="checkbox" id="onlyTracked" checked> Create &amp; addons only</label>
     <label class="chk" title="Hide items whose only machine is a Mechanical Crafter or Stonecutter. They're fully automatable — this is just to focus on the more interesting builds."><input type="checkbox" id="hideGeneric"> Specific machines only</label>
     <label class="chk"><input type="checkbox" id="hideManual" checked> Hide unautomatable</label>
+    <label class="chk" title="Hide items that are automatable but whose chain bottoms out at a mined input (zinc). Shown by default — you're mining it with a drill."><input type="checkbox" id="hideMined"> Hide needs-mining</label>
     <button id="share" class="primary">Copy share link</button>
     <button id="export">Export</button>
     <button id="import">Import</button>
@@ -193,6 +196,7 @@ function keepItem(i) {
   if ($('onlyTracked').checked && !i.tracked) return false
   if ($('hideGeneric').checked && i.generic) return false
   if ($('hideManual').checked && !i.auto) return false
+  if ($('hideMined').checked && i.needsMining) return false
   if ($('mod').value && i.mod !== $('mod').value) return false
   if ($('machine').value && !i.machines.includes($('machine').value)) return false
   return true
@@ -214,6 +218,7 @@ function buildRows() {
         mod: i.mod,
         machines: new Set(i.machines),
         auto: i.auto,
+        needsMining: i.needsMining,
         seed: i.seed,
         primary: i.primary,
         members: [],
@@ -224,8 +229,10 @@ function buildRows() {
     row.members.push(i.id)
     if (i.variant) row.variants.push(i.variant)
     for (const m of i.machines) row.machines.add(m)
-    // A family counts as automatable if any variant is.
+    // A family counts as automatable if any variant is, and as mining-dependent
+    // if any variant that IS automatable depends on mining.
     if (i.auto) row.auto = true
+    if (i.auto && i.needsMining) row.needsMining = true
   }
 
   const out = []
@@ -307,11 +314,17 @@ function card(r) {
   const n = r.members.length
   const sub = r.seed ? r.seed : r.machines.join(', ')
   const tip = (n > 1 ? r.members.join('\n') : r.members[0]) +
-    (r.auto ? '' : '\n— no automatable recipe (needs mining or loot)')
+    (!r.auto ? '\n— no automatable recipe (needs mining or loot)'
+      : r.needsMining ? '\n— automatable, but its chain needs a mined input (zinc)' : '')
+
+  let badge = ''
+  if (!r.auto) badge = ' <b class="tag">manual</b>'
+  else if (r.needsMining) badge = ' <b class="tag mined">mined</b>'
+
   return `<div class="item${r.auto ? '' : ' manual'}" data-s="${rowState(r)}" data-key="${esc(r.key)}" title="${esc(tip)}">
     <div class="dot"></div>
     <div class="txt">
-      <div class="nm">${esc(r.name)}${n > 1 ? ` <b class="cnt">×${n}</b>` : ''}${r.auto ? '' : ' <b class="tag">manual</b>'}</div>
+      <div class="nm">${esc(r.name)}${n > 1 ? ` <b class="cnt">×${n}</b>` : ''}${badge}</div>
       <div class="mc">${esc(sub)}</div>
     </div>
   </div>`
@@ -334,7 +347,7 @@ $('out').addEventListener('click', e => {
 })
 
 for (const id of ['q', 'mod', 'machine', 'state', 'groupBy', 'onlyTracked',
-                  'hideGeneric', 'hideManual', 'foldVariants']) {
+                  'hideGeneric', 'hideManual', 'hideMined', 'foldVariants']) {
   $(id).addEventListener('input', render)
 }
 

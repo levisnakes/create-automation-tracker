@@ -36,14 +36,36 @@ node build.js
 
 ## What counts as "automatable"
 
-The bar is **end-to-end**: automatable means you could run it with zero human input.
+`seeds.js` lists base resources obtainable without crafting, in two groups:
 
-`seeds.js` lists base resources obtainable without crafting (cobble gens, tree farms,
-crop farms, mob farms). From those, the solver in `build.js` marks an item automatable
-if any recipe makes it from inputs that are themselves automatable, repeating until
-nothing new appears. Items it never reaches get a **manual** badge — diamond, emerald,
-netherite. They're "craftable" only from their own block, which is circular, so they
-never link back to a seed. Nothing is hardcoded; it falls out of the graph.
+- **farmed** — hands-off. Cobble gens, tree farms, crop farms, mob farms.
+- **mined** — you dig it up and feed it in. Currently just zinc.
+
+From those, the solver in `build.js` marks an item automatable if any recipe makes it
+from inputs that are themselves automatable, repeating until nothing new appears.
+Items it never reaches get a **manual** badge — diamond, emerald, netherite. They're
+"craftable" only from their own block, which is circular, so they never link back to a
+seed. Nothing is hardcoded; it falls out of the graph.
+
+### The "mined" badge
+
+The solver runs **twice**: once from `farmed` alone, once from both groups. Anything
+reachable only in the second pass depends on a mined input, and gets a blue **mined**
+badge. So the flag is derived, never hand-maintained — move an entry between `farmed`
+and `mined` in `seeds.js`, rebuild, and everything downstream re-flags itself.
+
+These items are still automatable: the machines are fully automated, only the raw
+supply isn't. Zinc alone accounts for **135 items** — the whole brass tree, since brass
+gates brass casings and casings gate a big slice of Create.
+
+### Why is X manual?
+
+```
+node why.js create:clockwork_bearing
+```
+
+Walks every recipe down to the actual blocker and handles cycles. It shares the
+solver rules with `build.js`, so its answer always matches the site.
 
 `seeds.js` is deliberately thin, because Create derives more from a cobble gen than
 you'd expect. Both of these were verified by deleting the seed and confirming the
@@ -62,12 +84,9 @@ So no iron golem or piglin farm is needed for either. What genuinely does need a
 
 ### Zinc is the one hard bottleneck
 
-Nothing renewable produces zinc — only zinc ore and asurine, both mined. So **brass is
-strictly not automatable end-to-end**, and neither is anything brass gates. That's not
-a bug and it isn't fixable in-pack; it's a real property of Create.
-
-If you're happy to feed zinc from a stockpile, uncomment `create:zinc_ingot` in
-`seeds.js` and rebuild — brass and its whole tree flip to automatable.
+Nothing renewable produces zinc — only zinc ore and asurine, both mined. It's the sole
+entry in the `mined` group, and it's why the brass tree carries the badge. If you ever
+find a renewable zinc source, move it to `farmed` and 135 items lose the badge.
 
 Edit the file, re-run `node build.js`, nothing else changes.
 
@@ -85,6 +104,9 @@ The toggles narrow 2240 items to ~770 rows by default:
   is always stored per item, so folding and unfolding never disagree.
 - **Create & addons only** *(on)* — hides mods with no automation angle.
 - **Hide unautomatable** *(on)* — hides the `manual` items described above.
+- **Hide needs-mining** *(off)* — hides the blue-badged items whose chain needs zinc.
+  Shown by default since you're mining it; turning it on gives the strictly hands-off
+  list (876 rows -> 770).
 - **Specific machines only** *(off)* — hides items whose only machine is a Mechanical
   Crafter. They are *fully automatable* — anything a crafting table can make, a
   Mechanical Crafter can automate — so this is purely a focus tool, not a judgement
@@ -133,7 +155,10 @@ tick onto the wrong item. If you change mods, re-share your links.
 
 ## Files
 
-- `seeds.js` — base automatable resources. **Start here if the results look wrong.**
+- `seeds.js` — base resources, split into `farmed` and `mined`. **Start here if the
+  results look wrong.**
+- `why.js` — debugging tool: explains why an item is or isn't automatable. Not part of
+  the site build.
 - `build.js` — dump -> site data, plus the solver. Machine names in `MACHINES`,
   tracked mods in `TRACKED_MODS`, variant prefixes in `VARIANTS`, and the
   make-anything machines in `GENERIC_MACHINES` (exported to the site, so their names

@@ -6,7 +6,8 @@
 
 const fs = require('fs')
 const path = require('path')
-const SEEDS = require('./seeds')
+const { farmed: FARMED, mined: MINED } = require('./seeds')
+const SEEDS = { ...FARMED, ...MINED }
 
 // Generic machines. These are fully automatable — a Mechanical Crafter does any
 // crafting-table recipe — they're just the least *informative* answer to "what do I
@@ -153,8 +154,8 @@ function realOutputs(recipe) {
 //
 // Cycles fall out correctly for free: diamond only comes from a diamond block,
 // which only comes from diamonds, so neither is ever reached from a seed.
-function solve(recipes, tags) {
-  const auto = new Set(Object.keys(SEEDS))
+function solve(recipes, tags, seeds) {
+  const auto = new Set(Object.keys(seeds))
 
   // A tag is satisfied if ANY item in it is automatable.
   const tagOk = tag => (tags[tag] || []).some(id => auto.has(id))
@@ -179,7 +180,6 @@ function solve(recipes, tags) {
     if (!added) break
   }
 
-  console.log(`Solver settled after ${pass} passes: ${auto.size} automatable ids.`)
   return auto
 }
 
@@ -191,7 +191,13 @@ function main() {
 
   const dump = JSON.parse(fs.readFileSync(DUMP, 'utf8'))
   const tags = dump.tags || {}
-  const auto = solve(dump.recipes, tags)
+
+  // Solve twice. Anything reachable only when the mined seeds are included is, by
+  // definition, mining-dependent — so the badge is derived, never hand-maintained.
+  const autoFarmed = solve(dump.recipes, tags, FARMED)
+  const auto = solve(dump.recipes, tags, SEEDS)
+  console.log(`Automatable: ${autoFarmed.size} hands-off, ${auto.size} once mined ` +
+    `input(s) are supplied (+${auto.size - autoFarmed.size}).`)
 
   // One entry per craftable item, listing every way to make it.
   const items = new Map()
@@ -236,6 +242,9 @@ function main() {
         // this only drives an optional "focus on specific machines" filter.
         generic: machines.every(m => GENERIC_MACHINES.has(m)),
         auto: auto.has(i.id) || SEEDS[i.id] !== undefined,
+        // Automatable, but only because something in its chain gets mined.
+        needsMining: (auto.has(i.id) || SEEDS[i.id] !== undefined) &&
+                     !(autoFarmed.has(i.id) || FARMED[i.id] !== undefined),
         seed: SEEDS[i.id] || null,
         family: fam.family,
         variant: fam.variant
@@ -269,8 +278,9 @@ function main() {
   const rows = new Set(shown.map(i => i.family))
   console.log(`Read ${dump.recipeCount} recipes and ${Object.keys(tags).length} tags.`)
   console.log(`Wrote ${list.length} items across ${mods.length} mods to docs/data.js`)
-  console.log(`  automatable: ${list.filter(i => i.auto).length}`)
-  console.log(`  manual (needs mining/loot): ${list.filter(i => !i.auto).length}`)
+  console.log(`  automatable: ${list.filter(i => i.auto).length}` +
+    ` (of which ${list.filter(i => i.needsMining).length} need mined input)`)
+  console.log(`  manual (no automatable recipe): ${list.filter(i => !i.auto).length}`)
   console.log(`  crafter/stonecutter only: ${list.filter(i => i.generic).length}`)
   console.log(`Default view: ${shown.length} items folded into ${rows.size} rows.`)
   console.log(`Fingerprint: ${fingerprint} (share links are tied to this)`)

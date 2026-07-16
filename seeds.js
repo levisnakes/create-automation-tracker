@@ -1,18 +1,25 @@
-// Base resources you can obtain automatically WITHOUT crafting — the roots of the
-// automation graph. Everything else is derived: an item counts as automatable only
-// if some recipe makes it from inputs that are themselves automatable.
+// The roots of the automation graph. Everything else is derived: an item counts as
+// automatable only if some recipe makes it from inputs that are themselves
+// automatable.
 //
-// This list is a judgement call, and it's the main dial on this tool. If you think
-// an iron golem farm is fair game, iron stays in. If you'd rather only count things
-// you can build with Create alone, take it out and rebuild. Nothing else needs to
-// change — the solver re-derives everything downstream.
+// Two groups, and the split is what drives the "needs mining" badge:
 //
-// Deliberately NOT seeded (verified against the recipe dump — nothing produces them
-// from automatable inputs, so they'll correctly show as manual):
+//   farmed — genuinely hands-off. Cobble gens, tree farms, crop farms, mob farms.
+//   mined  — you dig it up and feed it in. The machine downstream is still fully
+//            automated, but the supply isn't, so anything that depends on one of
+//            these gets flagged.
+//
+// The site works out which items need mining by solving twice: once from `farmed`
+// alone, once from both. Anything only reachable with `mined` is flagged. So moving
+// an entry between the two groups is all it takes — nothing else to maintain.
+//
+// Deliberately in NEITHER group (verified against the recipe dump — nothing produces
+// them from automatable inputs, so they correctly show as manual):
 //   diamond, emerald, ancient_debris/netherite, mob-loot-only gear.
 // Note cobblestone alone unlocks gravel -> sand -> clay via milling/crushing.
 
-module.exports = {
+// Hands-off sources: no human in the loop.
+const farmed = {
   // --- Generators: cobble/basalt/obsidian farms -----------------------------
   'minecraft:cobblestone': 'Cobblestone generator',
   'minecraft:basalt': 'Basalt generator',
@@ -121,13 +128,6 @@ module.exports = {
   // so it needs a real farm. Remove this and the whole copper tree goes manual.
   'minecraft:copper_ingot': 'Drowned farm',
 
-  // ZINC IS THE PACK'S ONE HARD BOTTLENECK. Nothing renewable makes it: only
-  // zinc ore and asurine, both mined. So brass, and everything brass gates, is
-  // strictly not automatable end-to-end. Uncomment to declare you're supplying
-  // zinc from a stockpile or mining setup — brass and its whole tree flip to
-  // automatable.
-  // 'create:zinc_ingot': 'Mined / supplied by hand',
-
   // --- Witch farm drops -----------------------------------------------------
   'minecraft:redstone': 'Witch farm',
   'minecraft:glowstone_dust': 'Witch farm',
@@ -141,3 +141,16 @@ module.exports = {
   'minecraft:nether_quartz': 'Piglin bartering',
   'minecraft:soul_sand': 'Piglin bartering'
 }
+
+// Dug up and fed in by hand. The machines downstream are still fully automated —
+// only the supply isn't — so these don't count as manual, they get flagged instead.
+//
+// Zinc is the pack's one hard bottleneck: nothing renewable makes it, only zinc ore
+// and asurine. It gates brass, brass gates brass casings, and casings gate a large
+// slice of Create. Mining it with a drill is the call here, so brass is automatable
+// but everything downstream carries the "needs mining" badge.
+const mined = {
+  'create:zinc_ingot': 'Mined with a drill'
+}
+
+module.exports = { farmed, mined }

@@ -136,7 +136,7 @@
     </select>
     <label class="chk" title="Fold colour and wood variants into one row"><input type="checkbox" id="foldVariants" checked> Fold variants</label>
     <label class="chk"><input type="checkbox" id="onlyTracked" checked> Create &amp; addons only</label>
-    <label class="chk" title="Mechanical crafters can automate these, so they're shown by default"><input type="checkbox" id="hideTrivial"> Hide plain crafting</label>
+    <label class="chk" title="Hide items whose only machine is a Mechanical Crafter or Stonecutter. They're fully automatable — this is just to focus on the more interesting builds."><input type="checkbox" id="hideGeneric"> Specific machines only</label>
     <label class="chk"><input type="checkbox" id="hideManual" checked> Hide unautomatable</label>
     <button id="share" class="primary">Copy share link</button>
     <button id="export">Export</button>
@@ -153,6 +153,9 @@ const KEY = 'aero-automation-progress'
 const STATES = ['todo', 'wip', 'done']
 
 const data = window.AUTOMATION_DATA
+// Machines that make almost anything (Mechanical Crafter, Stonecutter). Comes from
+// the build so the names live in exactly one place.
+const GENERIC = new Set(data.genericMachines || [])
 let progress = JSON.parse(localStorage.getItem(KEY) || '{}')
 let rows = []
 
@@ -188,7 +191,7 @@ function cycle(key) {
 // Filters that apply to a single item, before any folding.
 function keepItem(i) {
   if ($('onlyTracked').checked && !i.tracked) return false
-  if ($('hideTrivial').checked && i.trivial) return false
+  if ($('hideGeneric').checked && i.generic) return false
   if ($('hideManual').checked && !i.auto) return false
   if ($('mod').value && i.mod !== $('mod').value) return false
   if ($('machine').value && !i.machines.includes($('machine').value)) return false
@@ -228,8 +231,7 @@ function buildRows() {
   const out = []
   for (const row of map.values()) {
     row.machines = [...row.machines].sort()
-    row.primary = row.machines.find(m => m !== 'Crafting' && m !== 'Stonecutter') ||
-                  row.machines[0]
+    row.primary = row.machines.find(m => !GENERIC.has(m)) || row.machines[0]
     // Name a folded family after the shared part, not whichever colour sorted first.
     if (row.members.length > 1 && row.variants.length) {
       row.name = prettifyId(row.key)
@@ -332,7 +334,7 @@ $('out').addEventListener('click', e => {
 })
 
 for (const id of ['q', 'mod', 'machine', 'state', 'groupBy', 'onlyTracked',
-                  'hideTrivial', 'hideManual', 'foldVariants']) {
+                  'hideGeneric', 'hideManual', 'foldVariants']) {
   $(id).addEventListener('input', render)
 }
 

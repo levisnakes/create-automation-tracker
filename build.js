@@ -8,14 +8,16 @@ const fs = require('fs')
 const path = require('path')
 const SEEDS = require('./seeds')
 
-// Plain crafting IS automatable (mechanical crafters, packagers), so these aren't
-// excluded â€” they're just not a machine worth filing an item under when it has a
-// more interesting one, and they're what the "plain crafting only" filter matches.
-const TRIVIAL_MACHINES = new Set(['Crafting', 'Stonecutter'])
+// Generic machines. These are fully automatable — a Mechanical Crafter does any
+// crafting-table recipe — they're just the least *informative* answer to "what do I
+// build for this?", since they'll make almost anything. An item that also has a
+// specific machine gets filed under that one instead, and the "generic only" filter
+// matches items that have nothing but these.
+const GENERIC_MACHINES = new Set(['Mechanical Crafter', 'Stonecutter'])
 
 // Variant prefixes. Most of the item list is the same handful of things repeated
 // per colour and per wood, so these get folded into one row on the site.
-// Longest first â€” "light_blue" must beat "light".
+// Longest first — "light_blue" must beat "light".
 const VARIANTS = [
   'light_blue', 'light_gray', 'dark_oak', 'polished_deepslate', 'polished_blackstone',
   'polished_andesite', 'polished_granite', 'polished_diorite', 'cobbled_deepslate',
@@ -57,8 +59,10 @@ const OUT = path.join(__dirname, 'docs', 'data.js')
 
 // Recipe type -> the machine you'd build to automate it.
 const MACHINES = {
-  'minecraft:crafting_shaped': 'Crafting',
-  'minecraft:crafting_shapeless': 'Crafting',
+  // Anything a crafting table can make, a Mechanical Crafter can automate — so the
+  // machine you'd build for these is a crafter, not "crafting".
+  'minecraft:crafting_shaped': 'Mechanical Crafter',
+  'minecraft:crafting_shapeless': 'Mechanical Crafter',
   'minecraft:smelting': 'Furnace',
   'minecraft:blasting': 'Blast Furnace',
   'minecraft:smoking': 'Smoker',
@@ -80,12 +84,14 @@ const MACHINES = {
   'create:emptying': 'Item Drain',
   'create:deploying': 'Deployer',
   'create:item_application': 'Item Application',
-  'create:mechanical_crafting': 'Mechanical Crafting',
+  // A distinct recipe type: these *only* work in a crafter multiblock, they can't
+  // be hand-crafted at all. Named apart from plain crafter-able recipes.
+  'create:mechanical_crafting': 'Mechanical Crafter (multiblock only)',
   'create:sequenced_assembly': 'Sequenced Assembly',
   'create:sandpaper_polishing': 'Sandpaper Polishing',
   'create:mystery_conversion': 'Mystery Conversion',
-  'create:crafting_shaped': 'Crafting',
-  'create:crafting_shapeless': 'Crafting',
+  'create:crafting_shaped': 'Mechanical Crafter',
+  'create:crafting_shapeless': 'Mechanical Crafter',
   'createbigcannons:casting': 'Cannon Casting',
   'createbigcannons:drill_boring': 'Cannon Boring',
   'createbigcannons:melting': 'Melting',
@@ -97,7 +103,7 @@ const MACHINES = {
 // Mods worth tracking, i.e. the ones with an automation angle. Unticking
 // "Create & addons only" on the site shows everything regardless.
 // Note: the Aeronautics bundle registers under aeronautics/offroad/simulated,
-// not `sable` â€” `sable` is the ship physics layer and has no items of its own.
+// not `sable` — `sable` is the ship physics layer and has no items of its own.
 const TRACKED_MODS = new Set([
   'create', 'aeronautics', 'offroad', 'simulated', 'createbigcannons',
   'numismatics', 'create_radar', 'copycats', 'sliceanddice',
@@ -116,10 +122,10 @@ function machineFor(type) {
   return MACHINES[type] || prettify(type)
 }
 
-// The machine an item is filed under. Prefer a real machine over plain crafting,
-// so e.g. Andesite Alloy files under Mixer rather than Crafting.
+// The machine an item is filed under. Prefer a specific machine over a generic one,
+// so Andesite Alloy files under Mixer rather than Mechanical Crafter.
 function primaryMachine(machines) {
-  return machines.find(m => !TRIVIAL_MACHINES.has(m)) || machines[0]
+  return machines.find(m => !GENERIC_MACHINES.has(m)) || machines[0]
 }
 
 // A sequenced assembly's `results` is a weighted pool, not a list of products:
@@ -220,9 +226,9 @@ function main() {
         ...i,
         machines: machines,
         primary: primaryMachine(machines),
-        // Makeable only by plain crafting/stonecutter. Still automatable via
-        // mechanical crafters â€” this just drives an optional filter.
-        trivial: machines.every(m => TRIVIAL_MACHINES.has(m)),
+        // Has no machine beyond a crafter/stonecutter. Still fully automatable —
+        // this only drives an optional "focus on specific machines" filter.
+        generic: machines.every(m => GENERIC_MACHINES.has(m)),
         auto: auto.has(i.id) || SEEDS[i.id] !== undefined,
         seed: SEEDS[i.id] || null,
         family: fam.family,
@@ -244,6 +250,8 @@ function main() {
     generated: dump.generated,
     sourceRecipeCount: dump.recipeCount,
     fingerprint: fingerprint,
+    // Exported so the site doesn't hardcode these names in a second place.
+    genericMachines: [...GENERIC_MACHINES],
     items: list
   }
 
@@ -257,7 +265,7 @@ function main() {
   console.log(`Wrote ${list.length} items across ${mods.length} mods to docs/data.js`)
   console.log(`  automatable: ${list.filter(i => i.auto).length}`)
   console.log(`  manual (needs mining/loot): ${list.filter(i => !i.auto).length}`)
-  console.log(`  plain-crafting only: ${list.filter(i => i.trivial).length}`)
+  console.log(`  crafter/stonecutter only: ${list.filter(i => i.generic).length}`)
   console.log(`Default view: ${shown.length} items folded into ${rows.size} rows.`)
   console.log(`Fingerprint: ${fingerprint} (share links are tied to this)`)
 }

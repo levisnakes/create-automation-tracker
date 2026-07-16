@@ -85,9 +85,10 @@ The toggles narrow 2240 items to ~770 rows by default:
   is always stored per item, so folding and unfolding never disagree.
 - **Create & addons only** *(on)* — hides mods with no automation angle.
 - **Hide unautomatable** *(on)* — hides the `manual` items described above.
-- **Hide plain crafting** *(off)* — items makeable only by hand. Left in by default
-  because mechanical crafters and packagers automate them fine; it's here if you want
-  to focus on machine recipes. Turning it on cuts ~510 rows.
+- **Specific machines only** *(off)* — hides items whose only machine is a Mechanical
+  Crafter or Stonecutter. They are *fully automatable* — anything a crafting table can
+  make, a Mechanical Crafter can automate — so this is purely a focus tool, not a
+  judgement about what counts. Turning it on cuts 770 rows to 239.
 
 Progress is keyed by item id (e.g. `create:andesite_alloy`), so re-running `build.js`
 after a mod update keeps everything already ticked off.
@@ -114,9 +115,11 @@ tick onto the wrong item. If you change mods, re-share your links.
 
 - **Fluids aren't tracked.** Only solid items are checklist entries, so mixing recipes
   that output chocolate or honey don't appear. This is why the Mixer group is small.
-- **An item is filed under one machine** — the first non-crafting one alphabetically.
-  Steel Ingot lands under Compacting rather than Mixer. The card lists every machine
-  and the machine filter matches any of them, so nothing is lost.
+- **An item is filed under one machine** — the first *specific* one alphabetically, so
+  Andesite Alloy lands under Mixer rather than Mechanical Crafter. Between two specific
+  machines the tie-break is arbitrary: Steel Ingot files under Compacting, not Mixer.
+  The card lists every machine and the machine filter matches any of them, so nothing
+  is lost.
 - **Variant folding is prefix matching**, not real knowledge — see `VARIANTS` in
   `build.js`. It covers colours, woods, and stone types. Anything it misses stays its
   own row, so mistakes are cosmetic.
@@ -128,7 +131,9 @@ tick onto the wrong item. If you change mods, re-share your links.
 
 - `seeds.js` — base automatable resources. **Start here if the results look wrong.**
 - `build.js` — dump -> site data, plus the solver. Machine names in `MACHINES`,
-  tracked mods in `TRACKED_MODS`, variant prefixes in `VARIANTS`.
+  tracked mods in `TRACKED_MODS`, variant prefixes in `VARIANTS`, and the
+  make-anything machines in `GENERIC_MACHINES` (exported to the site, so their names
+  only exist in one place).
 - `docs/index.html` — the whole site, no dependencies. Served by GitHub Pages.
 - `docs/data.js` — generated, don't edit.
 

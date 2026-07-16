@@ -11,9 +11,12 @@ const SEEDS = require('./seeds')
 // Generic machines. These are fully automatable — a Mechanical Crafter does any
 // crafting-table recipe — they're just the least *informative* answer to "what do I
 // build for this?", since they'll make almost anything. An item that also has a
-// specific machine gets filed under that one instead, and the "generic only" filter
-// matches items that have nothing but these.
-const GENERIC_MACHINES = new Set(['Mechanical Crafter', 'Stonecutter'])
+// specific machine gets filed under that one instead, and the "specific machines
+// only" filter matches items that have nothing but these.
+//
+// Stonecutter isn't here: stonecutting recipes map to the Mechanical Saw, which is a
+// real, specific build.
+const GENERIC_MACHINES = new Set(['Mechanical Crafter'])
 
 // Variant prefixes. Most of the item list is the same handful of things repeated
 // per colour and per wood, so these get folded into one row on the site.
@@ -67,7 +70,10 @@ const MACHINES = {
   'minecraft:blasting': 'Blast Furnace',
   'minecraft:smoking': 'Smoker',
   'minecraft:campfire_cooking': 'Campfire',
-  'minecraft:stonecutting': 'Stonecutter',
+  // The Mechanical Saw runs vanilla stonecutting recipes, so it's the machine you'd
+  // build for these — same reasoning as crafting -> Mechanical Crafter. Merges with
+  // create:cutting below.
+  'minecraft:stonecutting': 'Mechanical Saw',
   'minecraft:smithing_transform': 'Smithing',
   'minecraft:smithing_trim': 'Smithing',
   'create:mixing': 'Mixer',

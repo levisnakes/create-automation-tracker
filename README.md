@@ -86,9 +86,13 @@ The toggles narrow 2240 items to ~770 rows by default:
 - **Create & addons only** *(on)* — hides mods with no automation angle.
 - **Hide unautomatable** *(on)* — hides the `manual` items described above.
 - **Specific machines only** *(off)* — hides items whose only machine is a Mechanical
-  Crafter or Stonecutter. They are *fully automatable* — anything a crafting table can
-  make, a Mechanical Crafter can automate — so this is purely a focus tool, not a
-  judgement about what counts. Turning it on cuts 770 rows to 239.
+  Crafter. They are *fully automatable* — anything a crafting table can make, a
+  Mechanical Crafter can automate — so this is purely a focus tool, not a judgement
+  about what counts. Turning it on cuts 770 rows to 382.
+
+Two machines do the vanilla work, so there's no "Crafting" or "Stonecutter" group: a
+Mechanical Crafter runs any crafting-table recipe, and a Mechanical Saw runs vanilla
+stonecutting. The group name is always something you'd actually go and build.
 
 Progress is keyed by item id (e.g. `create:andesite_alloy`), so re-running `build.js`
 after a mod update keeps everything already ticked off.
@@ -133,7 +137,8 @@ tick onto the wrong item. If you change mods, re-share your links.
 - `build.js` — dump -> site data, plus the solver. Machine names in `MACHINES`,
   tracked mods in `TRACKED_MODS`, variant prefixes in `VARIANTS`, and the
   make-anything machines in `GENERIC_MACHINES` (exported to the site, so their names
-  only exist in one place).
+  only exist in one place). Only the Mechanical Crafter is generic — the saw is a
+  specific build even though it covers all stonecutting.
 - `docs/index.html` — the whole site, no dependencies. Served by GitHub Pages.
 - `docs/data.js` — generated, don't edit.
 

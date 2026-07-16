@@ -118,6 +118,10 @@ const farmed = {
   'minecraft:prismarine_crystals': 'Guardian farm',
   'minecraft:amethyst_shard': 'Budding amethyst farm',
 
+  // Every recipe for these is an ore-crushing byproduct, so the solver can't reach
+  // them from a cobble gen — but an XP farm produces them directly, no crafting.
+  'create:experience_nugget': 'XP farm',
+
   // --- Metals ---------------------------------------------------------------
   // Iron and gold are deliberately NOT seeded: the solver derives them from the
   // cobble gen, and it's been verified that removing them changes nothing.

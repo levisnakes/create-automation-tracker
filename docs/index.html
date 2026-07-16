@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aero SMP — Automation Tracker</title>
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1c1f26;
+    --panel-2: #232733;
+    --line: #313746;
+    --text: #e6e9ef;
+    --dim: #8b93a5;
+    --accent: #c6a15b;
+    --done: #4ca96b;
+    --wip: #d3a13c;
+    --todo: #3d4353;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+  }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    padding: 14px 20px;
+  }
+  h1 { margin: 0 0 10px; font-size: 18px; letter-spacing: .3px; }
+  h1 span { color: var(--accent); }
+
+  .bar {
+    height: 10px; border-radius: 5px; background: var(--todo);
+    overflow: hidden; display: flex; margin-bottom: 6px;
+  }
+  .bar i { display: block; height: 100%; transition: width .25s; }
+  .bar .d { background: var(--done); }
+  .bar .w { background: var(--wip); }
+  .stats { color: var(--dim); font-size: 12px; margin-bottom: 12px; }
+  .stats b { color: var(--text); }
+
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=search], select {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: 7px 10px; font: inherit; font-size: 13px;
+  }
+  input[type=search] { flex: 1; min-width: 180px; }
+  button {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px;
+    padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { border-color: var(--accent); color: var(--accent); }
+  button.primary:hover { background: rgba(198,161,91,.12); }
+
+  .note {
+    max-height: 0; overflow: hidden; opacity: 0;
+    transition: max-height .2s, opacity .2s, margin .2s;
+    font-size: 13px; color: var(--done); margin-top: 0;
+  }
+  .note.show { max-height: 40px; opacity: 1; margin-top: 8px; }
+  .note.bad { color: #e07a7a; }
+  label.chk { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 13px; }
+
+  main { padding: 16px 20px 60px; }
+  .group { margin-bottom: 22px; }
+  .group > h2 {
+    font-size: 14px; margin: 0 0 8px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .group > h2 em { font-style: normal; color: var(--dim); font-size: 12px; font-weight: normal; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; }
+  .item {
+    display: flex; align-items: center; gap: 9px;
+    background: var(--panel); border: 1px solid var(--line);
+    border-left: 3px solid var(--todo);
+    border-radius: 6px; padding: 7px 10px; cursor: pointer;
+    user-select: none;
+  }
+  .item:hover { background: var(--panel-2); }
+  .item .dot {
+    width: 13px; height: 13px; border-radius: 3px;
+    background: transparent; border: 2px solid var(--todo); flex: none;
+  }
+  .item .txt { min-width: 0; }
+  .item .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .mc { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .item[data-s="done"] { border-left-color: var(--done); }
+  .item[data-s="done"] .dot { background: var(--done); border-color: var(--done); }
+  .item[data-s="done"] .nm { color: var(--dim); text-decoration: line-through; }
+  .item[data-s="wip"] { border-left-color: var(--wip); }
+  .item[data-s="wip"] .dot { background: var(--wip); border-color: var(--wip); }
+
+  .cnt {
+    font-size: 10px; color: var(--accent); background: rgba(198,161,91,.13);
+    border-radius: 3px; padding: 1px 4px; margin-left: 3px; font-weight: 600;
+  }
+  .item.manual { opacity: .62; border-left-color: #6b4a4a; }
+  .tag {
+    font-size: 9px; text-transform: uppercase; letter-spacing: .5px;
+    background: #6b4a4a; color: #ffd9d9; border-radius: 3px;
+    padding: 1px 4px; margin-left: 4px; vertical-align: 1px; font-weight: 600;
+  }
+
+  .empty { color: var(--dim); padding: 40px; text-align: center; }
+  code { background: var(--panel-2); padding: 2px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Aero SMP — <span>Automation Tracker</span></h1>
+  <div class="bar"><i class="d" id="barDone"></i><i class="w" id="barWip"></i></div>
+  <div class="stats" id="stats">Loading…</div>
+  <div class="controls">
+    <input type="search" id="q" placeholder="Search items, machines, mods…">
+    <select id="mod"><option value="">All mods</option></select>
+    <select id="machine"><option value="">All machines</option></select>
+    <select id="state">
+      <option value="">Any status</option>
+      <option value="todo">To do</option>
+      <option value="wip">In progress</option>
+      <option value="done">Automated</option>
+    </select>
+    <select id="groupBy">
+      <option value="machine">Group by machine</option>
+      <option value="mod">Group by mod</option>
+    </select>
+    <label class="chk" title="Fold colour and wood variants into one row"><input type="checkbox" id="foldVariants" checked> Fold variants</label>
+    <label class="chk"><input type="checkbox" id="onlyTracked" checked> Create &amp; addons only</label>
+    <label class="chk" title="Mechanical crafters can automate these, so they're shown by default"><input type="checkbox" id="hideTrivial"> Hide plain crafting</label>
+    <label class="chk"><input type="checkbox" id="hideManual" checked> Hide unautomatable</label>
+    <button id="share" class="primary">Copy share link</button>
+    <button id="export">Export</button>
+    <button id="import">Import</button>
+  </div>
+  <div class="note" id="note"></div>
+</header>
+
+<main id="out"></main>
+
+<script src="data.js"></script>
+<script>
+const KEY = 'aero-automation-progress'
+const STATES = ['todo', 'wip', 'done']
+
+const data = window.AUTOMATION_DATA
+let progress = JSON.parse(localStorage.getItem(KEY) || '{}')
+let rows = []
+
+const $ = id => document.getElementById(id)
+const stateOf = id => progress[id] || 'todo'
+
+function save() {
+  // Only non-default states are worth persisting.
+  localStorage.setItem(KEY, JSON.stringify(progress))
+}
+
+// A folded row is done only when every variant under it is done, and shows as in
+// progress if any is started. Progress always lives per item id, so folding and
+// unfolding never disagree.
+function rowState(row) {
+  if (row.members.every(id => stateOf(id) === 'done')) return 'done'
+  if (row.members.some(id => stateOf(id) !== 'todo')) return 'wip'
+  return 'todo'
+}
+
+function cycle(key) {
+  const row = rows.find(r => r.key === key)
+  if (!row) return
+  const next = STATES[(STATES.indexOf(rowState(row)) + 1) % STATES.length]
+  for (const id of row.members) {
+    if (next === 'todo') delete progress[id]
+    else progress[id] = next
+  }
+  save()
+  render()
+}
+
+// Filters that apply to a single item, before any folding.
+function keepItem(i) {
+  if ($('onlyTracked').checked && !i.tracked) return false
+  if ($('hideTrivial').checked && i.trivial) return false
+  if ($('hideManual').checked && !i.auto) return false
+  if ($('mod').value && i.mod !== $('mod').value) return false
+  if ($('machine').value && !i.machines.includes($('machine').value)) return false
+  return true
+}
+
+// Collapses items into rows. Folded: one row per family (all 16 envelope colours
+// become "Envelope ×16"). Unfolded: one row per item.
+function buildRows() {
+  const fold = $('foldVariants').checked
+  const map = new Map()
+
+  for (const i of data.items) {
+    if (!keepItem(i)) continue
+    const key = fold ? i.family : i.id
+    if (!map.has(key)) {
+      map.set(key, {
+        key: key,
+        name: i.name,
+        mod: i.mod,
+        machines: new Set(i.machines),
+        auto: i.auto,
+        seed: i.seed,
+        primary: i.primary,
+        members: [],
+        variants: []
+      })
+    }
+    const row = map.get(key)
+    row.members.push(i.id)
+    if (i.variant) row.variants.push(i.variant)
+    for (const m of i.machines) row.machines.add(m)
+    // A family counts as automatable if any variant is.
+    if (i.auto) row.auto = true
+  }
+
+  const out = []
+  for (const row of map.values()) {
+    row.machines = [...row.machines].sort()
+    row.primary = row.machines.find(m => m !== 'Crafting' && m !== 'Stonecutter') ||
+                  row.machines[0]
+    // Name a folded family after the shared part, not whichever colour sorted first.
+    if (row.members.length > 1 && row.variants.length) {
+      row.name = prettifyId(row.key)
+    }
+    out.push(row)
+  }
+  return out
+}
+
+function prettifyId(id) {
+  const name = (id.includes(':') ? id.split(':')[1] : id).split('/').pop()
+  return name.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+}
+
+// Filters that need the row assembled (its state, its full machine list).
+function visible() {
+  const q = $('q').value.trim().toLowerCase()
+  const state = $('state').value
+
+  return rows.filter(r => {
+    if (state && rowState(r) !== state) return false
+    if (q && !(r.name + ' ' + r.members.join(' ') + ' ' + r.machines.join(' '))
+      .toLowerCase().includes(q)) return false
+    return true
+  })
+}
+
+function render() {
+  rows = buildRows()
+  const items = visible()
+
+  const done = items.filter(r => rowState(r) === 'done').length
+  const wip = items.filter(r => rowState(r) === 'wip').length
+  const pct = n => items.length ? (n / items.length * 100) : 0
+  $('barDone').style.width = pct(done) + '%'
+  $('barWip').style.width = pct(wip) + '%'
+
+  const itemCount = items.reduce((n, r) => n + r.members.length, 0)
+  const folded = itemCount > items.length ? ` from ${itemCount} items` : ''
+  $('stats').innerHTML =
+    `<b>${done}</b> automated · <b>${wip}</b> in progress · ` +
+    `<b>${items.length - done - wip}</b> to go &nbsp;—&nbsp; ` +
+    `${items.length} rows${folded} (${pct(done).toFixed(1)}% done)`
+
+  const key = $('groupBy').value
+  const groups = new Map()
+  for (const r of items) {
+    // One card per row, filed under its primary machine only — never once per
+    // recipe. Other ways to make it are listed on the card itself.
+    const g = key === 'machine' ? r.primary : r.mod
+    if (!groups.has(g)) groups.set(g, [])
+    groups.get(g).push(r)
+  }
+
+  const out = $('out')
+  if (!groups.size) {
+    out.innerHTML = '<div class="empty">Nothing matches those filters.</div>'
+    return
+  }
+
+  out.innerHTML = [...groups.entries()]
+    .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+    .map(([name, list]) => {
+      const gd = list.filter(r => rowState(r) === 'done').length
+      return `<section class="group">
+        <h2>${esc(name)} <em>${gd} / ${list.length}</em></h2>
+        <div class="grid">${list.map(card).join('')}</div>
+      </section>`
+    }).join('')
+}
+
+function card(r) {
+  const n = r.members.length
+  const sub = r.seed ? r.seed : r.machines.join(', ')
+  const tip = (n > 1 ? r.members.join('\n') : r.members[0]) +
+    (r.auto ? '' : '\n— no automatable recipe (needs mining or loot)')
+  return `<div class="item${r.auto ? '' : ' manual'}" data-s="${rowState(r)}" data-key="${esc(r.key)}" title="${esc(tip)}">
+    <div class="dot"></div>
+    <div class="txt">
+      <div class="nm">${esc(r.name)}${n > 1 ? ` <b class="cnt">×${n}</b>` : ''}${r.auto ? '' : ' <b class="tag">manual</b>'}</div>
+      <div class="mc">${esc(sub)}</div>
+    </div>
+  </div>`
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+}
+
+function fillSelects() {
+  const mods = [...new Set(data.items.map(i => i.mod))].sort()
+  const machines = [...new Set(data.items.flatMap(i => i.machines))].sort()
+  $('mod').innerHTML += mods.map(m => `<option>${esc(m)}</option>`).join('')
+  $('machine').innerHTML += machines.map(m => `<option>${esc(m)}</option>`).join('')
+}
+
+$('out').addEventListener('click', e => {
+  const el = e.target.closest('.item')
+  if (el) cycle(el.dataset.key)
+})
+
+for (const id of ['q', 'mod', 'machine', 'state', 'groupBy', 'onlyTracked',
+                  'hideTrivial', 'hideManual', 'foldVariants']) {
+  $(id).addEventListener('input', render)
+}
+
+// ---- Share links ----------------------------------------------------------
+// Progress is packed 2 bits per item (todo/wip/done) by index, then gzipped and
+// base64url'd into the URL fragment. Listing ids outright would run to tens of
+// thousands of characters; packed, a full board is a few hundred. The fragment
+// never leaves the browser, so nothing is sent to whoever hosts the page.
+const STATE_BITS = { todo: 0, wip: 1, done: 2 }
+const BITS_STATE = ['todo', 'wip', 'done']
+
+function pack() {
+  const bytes = new Uint8Array(Math.ceil(data.items.length / 4))
+  data.items.forEach((it, i) => {
+    const v = STATE_BITS[stateOf(it.id)] || 0
+    if (v) bytes[i >> 2] |= v << ((i & 3) * 2)
+  })
+  return bytes
+}
+
+function unpack(bytes) {
+  const out = {}
+  data.items.forEach((it, i) => {
+    const v = (bytes[i >> 2] >> ((i & 3) * 2)) & 3
+    if (v) out[it.id] = BITS_STATE[v]
+  })
+  return out
+}
+
+const b64 = u8 => {
+  let s = ''
+  for (const b of u8) s += String.fromCharCode(b)
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+const unb64 = s => {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from(bin, c => c.charCodeAt(0))
+}
+
+async function squeeze(u8, mode) {
+  if (!window.CompressionStream) return null
+  const s = new Blob([u8]).stream().pipeThrough(new (mode === 'in' ? CompressionStream : DecompressionStream)('gzip'))
+  return new Uint8Array(await new Response(s).arrayBuffer())
+}
+
+async function makeShareLink() {
+  const raw = pack()
+  const gz = await squeeze(raw, 'in')
+  // 'z' = gzipped, 'r' = raw, for browsers without CompressionStream.
+  const payload = gz ? 'z' + b64(gz) : 'r' + b64(raw)
+  return location.origin + location.pathname + '#p=' + data.fingerprint + '&d=' + payload
+}
+
+async function readShareLink() {
+  const m = /[#&]d=([^&]+)/.exec(location.hash)
+  if (!m) return
+  const fp = /[#&]p=([^&]+)/.exec(location.hash)
+
+  if (fp && fp[1] !== data.fingerprint) {
+    if (!confirm(
+      'This share link was made from a different recipe list — someone rebuilt after ' +
+      'a mod change.\n\nItem ticks are stored by position, so applying it may mark the ' +
+      'wrong things.\n\nApply anyway?')) return
+  }
+
+  try {
+    const payload = decodeURIComponent(m[1])
+    const bytes = payload[0] === 'z'
+      ? await squeeze(unb64(payload.slice(1)), 'out')
+      : unb64(payload.slice(1))
+    if (!bytes) throw new Error('cannot decompress')
+
+    const incoming = unpack(bytes)
+    const n = Object.keys(incoming).length
+    const mine = Object.keys(progress).length
+
+    if (mine && !confirm(
+      `This link has ${n} marked item(s). You have ${mine} of your own.\n\n` +
+      'OK to replace yours, Cancel to keep yours.')) {
+      history.replaceState(null, '', location.pathname)
+      return
+    }
+
+    progress = incoming
+    save()
+    history.replaceState(null, '', location.pathname)
+    render()
+    note(`Loaded ${n} marked item(s) from the share link.`)
+  } catch (e) {
+    note('That share link is corrupt — nothing was changed.', true)
+  }
+}
+
+function note(msg, bad) {
+  const el = $('note')
+  el.textContent = msg
+  el.className = 'note' + (bad ? ' bad' : '') + ' show'
+  clearTimeout(note.t)
+  note.t = setTimeout(() => el.classList.remove('show'), 6000)
+}
+
+$('share').addEventListener('click', async () => {
+  const url = await makeShareLink()
+  try {
+    await navigator.clipboard.writeText(url)
+    note(`Link copied — ${Object.keys(progress).length} marked item(s), ${url.length} chars.`)
+  } catch (e) {
+    // Clipboard needs https or localhost; fall back to showing the link.
+    prompt('Copy this link:', url)
+  }
+})
+
+$('export').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(progress, null, 2)], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = 'automation-progress.json'
+  a.click()
+})
+
+$('import').addEventListener('click', () => {
+  const f = document.createElement('input')
+  f.type = 'file'
+  f.accept = '.json'
+  f.onchange = () => {
+    const r = new FileReader()
+    r.onload = () => {
+      try {
+        progress = JSON.parse(r.result)
+        save()
+        render()
+      } catch (e) {
+        alert('That file isn\'t valid progress JSON.')
+      }
+    }
+    r.readAsText(f.files[0])
+  }
+  f.click()
+})
+
+fillSelects()
+render()
+readShareLink()
+</script>
+</body>
+</html>

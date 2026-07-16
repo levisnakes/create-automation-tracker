@@ -1,0 +1,147 @@
+# Create Automation Tracker — Aero SMP
+
+A checklist of every craftable item in the pack, so you can mark off what's automated
+and see what's left. Recipes come straight out of the game via KubeJS, so the list
+matches what's *actually* loaded — no hardcoded wiki data to go stale.
+
+**Live site:** see the repo's GitHub Pages link.
+
+## How it works
+
+```
+Minecraft (/reload) -> kubejs/exported/automation_dump.json -> node build.js -> docs/data.js -> docs/index.html
+```
+
+## Refreshing the recipe list
+
+1. Launch the **Aero SMP** profile and load a single-player world. (KubeJS server
+   scripts run on the server, so connecting to the SMP won't dump anything — but a
+   local world has the same mods, so the recipe list is identical.)
+2. Run `/reload` in chat.
+3. Check the log for `[automation_dump] wrote N recipes`.
+4. Run `node build.js`.
+5. Open `docs/index.html`, or push to publish.
+
+Repeat whenever you add or remove a mod.
+
+The dump script lives in the profile, not this repo:
+`%APPDATA%\ModrinthApp\profiles\Aero SMP\kubejs\server_scripts\automation_dump.js`
+
+If the profile moves, point the build at the new dump:
+
+```
+set DUMP_PATH=C:\path\to\automation_dump.json
+node build.js
+```
+
+## What counts as "automatable"
+
+The bar is **end-to-end**: automatable means you could run it with zero human input.
+
+`seeds.js` lists base resources obtainable without crafting (cobble gens, tree farms,
+crop farms, mob farms). From those, the solver in `build.js` marks an item automatable
+if any recipe makes it from inputs that are themselves automatable, repeating until
+nothing new appears. Items it never reaches get a **manual** badge — diamond, emerald,
+netherite. They're "craftable" only from their own block, which is circular, so they
+never link back to a seed. Nothing is hardcoded; it falls out of the graph.
+
+`seeds.js` is deliberately thin, because Create derives more from a cobble gen than
+you'd expect. Both of these were verified by deleting the seed and confirming the
+output didn't change:
+
+- **Iron**: cobble -(mill)-> gravel -(wash)-> iron nugget.
+- **Gold**: cobble -> gravel -> sand -(wash)-> clay -> terracotta -(mill)-> red sand
+  -(wash)-> gold nugget.
+
+So no iron golem or piglin farm is needed for either. What genuinely does need a seed:
+
+- **Copper** — only from ore or veridium, both mined, so it needs a drowned farm.
+- **Nether quartz / soul sand** — piglin bartering, which isn't a recipe and so can't
+  be derived. Drop them and rose quartz and precision mechanisms go manual.
+- **Flowers** assume a bonemeal farm; the whole dye chain hangs off it.
+
+### Zinc is the one hard bottleneck
+
+Nothing renewable produces zinc — only zinc ore and asurine, both mined. So **brass is
+strictly not automatable end-to-end**, and neither is anything brass gates. That's not
+a bug and it isn't fixable in-pack; it's a real property of Create.
+
+If you're happy to feed zinc from a stockpile, uncomment `create:zinc_ingot` in
+`seeds.js` and rebuild — brass and its whole tree flip to automatable.
+
+Edit the file, re-run `node build.js`, nothing else changes.
+
+## Using the site
+
+- **Click a card** to cycle it: To do -> In progress -> Automated -> To do.
+- Progress saves to your browser's localStorage automatically.
+- Filter by mod, machine, or status; group by machine (what to build) or by mod.
+
+The toggles narrow 2240 items to ~770 rows by default:
+
+- **Fold variants** *(on)* — collapses colour and wood variants into one row, so all
+  27 stairs become "Stairs ×27". This is the big one. Ticking a folded row marks every
+  variant under it, and the row shows in-progress until all of them are done. Progress
+  is always stored per item, so folding and unfolding never disagree.
+- **Create & addons only** *(on)* — hides mods with no automation angle.
+- **Hide unautomatable** *(on)* — hides the `manual` items described above.
+- **Hide plain crafting** *(off)* — items makeable only by hand. Left in by default
+  because mechanical crafters and packagers automate them fine; it's here if you want
+  to focus on machine recipes. Turning it on cuts ~510 rows.
+
+Progress is keyed by item id (e.g. `create:andesite_alloy`), so re-running `build.js`
+after a mod update keeps everything already ticked off.
+
+## Team sync
+
+- **Copy share link** puts the whole board in a URL. Paste it in Discord; whoever opens
+  it sees your ticks. This is a snapshot, not live — if two people tick at once,
+  whoever shares last wins, so it's worth agreeing who posts the current link.
+- **Export / Import** moves progress as a JSON file. Worth exporting occasionally as a
+  backup, since clearing browser data wipes localStorage.
+
+Progress packs into 2 bits per item (todo/wip/done) by index, gzipped and base64url'd
+into the URL fragment. A realistic board of ~1550 marked items is a ~700 character
+link; listing ids outright would run to tens of thousands. The fragment after `#` is
+never sent to the server, so nothing is uploaded to whoever hosts the page.
+
+Because it encodes by *index*, a link is only valid against the item list that made it.
+Each build stamps a fingerprint into the URL and the site warns before applying a link
+from a different one — otherwise a rebuild after a mod change would silently shift every
+tick onto the wrong item. If you change mods, re-share your links.
+
+## Known limitations
+
+- **Fluids aren't tracked.** Only solid items are checklist entries, so mixing recipes
+  that output chocolate or honey don't appear. This is why the Mixer group is small.
+- **An item is filed under one machine** — the first non-crafting one alphabetically.
+  Steel Ingot lands under Compacting rather than Mixer. The card lists every machine
+  and the machine filter matches any of them, so nothing is lost.
+- **Variant folding is prefix matching**, not real knowledge — see `VARIANTS` in
+  `build.js`. It covers colours, woods, and stone types. Anything it misses stays its
+  own row, so mistakes are cosmetic.
+- Recipe *quantities* are ignored; this answers "can this be made", not "at what rate".
+  Several derived chains lean on low-chance washing drops (gravel -> iron nugget), so
+  "automatable" sometimes means "automatable but slow".
+
+## Files
+
+- `seeds.js` — base automatable resources. **Start here if the results look wrong.**
+- `build.js` — dump -> site data, plus the solver. Machine names in `MACHINES`,
+  tracked mods in `TRACKED_MODS`, variant prefixes in `VARIANTS`.
+- `docs/index.html` — the whole site, no dependencies. Served by GitHub Pages.
+- `docs/data.js` — generated, don't edit.
+
+## Notes for whoever touches this next
+
+- The KubeJS script uses deliberately old-fashioned JS (`var`, no `const` in loop
+  bodies) because this pack's Rhino throws `redeclaration of var` otherwise. Don't
+  modernise it.
+- Create 6's recipe JSON is snake_case: the field is `transitional_item`, not
+  `transitionalItem`. Sequenced assembly feeds each step its own `incomplete_*` item;
+  those must be excluded from inputs or the real product looks unobtainable.
+- Sequenced assembly `results` is a *weighted pool*, not a product list — the
+  low-chance entries are failure byproducts. `build.js` keeps only the top-weighted
+  entry. Without that, precision mechanism looks like a way to make clocks and iron.
+- Tags arrive as `{"tag": "c:ingots/iron"}` with no leading `#`, so they must be
+  flagged explicitly or they're indistinguishable from real item ids.

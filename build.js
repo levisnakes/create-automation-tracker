@@ -1,0 +1,266 @@
+﻿// Turns the KubeJS recipe dump into docs/data.js.
+// Usage: node build.js
+//
+// Writes a plain `window.AUTOMATION_DATA = {...}` assignment rather than JSON so
+// the site works when opened straight off disk (file:// blocks fetch).
+
+const fs = require('fs')
+const path = require('path')
+const SEEDS = require('./seeds')
+
+// Plain crafting IS automatable (mechanical crafters, packagers), so these aren't
+// excluded â€” they're just not a machine worth filing an item under when it has a
+// more interesting one, and they're what the "plain crafting only" filter matches.
+const TRIVIAL_MACHINES = new Set(['Crafting', 'Stonecutter'])
+
+// Variant prefixes. Most of the item list is the same handful of things repeated
+// per colour and per wood, so these get folded into one row on the site.
+// Longest first â€” "light_blue" must beat "light".
+const VARIANTS = [
+  'light_blue', 'light_gray', 'dark_oak', 'polished_deepslate', 'polished_blackstone',
+  'polished_andesite', 'polished_granite', 'polished_diorite', 'cobbled_deepslate',
+  'stripped_oak', 'stripped_spruce', 'stripped_birch', 'stripped_jungle',
+  'stripped_acacia', 'stripped_dark_oak', 'stripped_mangrove', 'stripped_cherry',
+  'stripped_crimson', 'stripped_warped', 'stripped_bamboo',
+  'white', 'orange', 'magenta', 'yellow', 'lime', 'pink', 'gray', 'cyan',
+  'purple', 'blue', 'brown', 'green', 'red', 'black',
+  'oak', 'spruce', 'birch', 'jungle', 'acacia', 'mangrove', 'cherry', 'bamboo',
+  'crimson', 'warped',
+  'stone', 'granite', 'diorite', 'andesite', 'deepslate', 'tuff', 'calcite',
+  'blackstone', 'basalt', 'sandstone', 'red_sandstone', 'quartz', 'purpur',
+  'prismarine', 'nether_brick', 'end_stone', 'mud_brick', 'brick', 'copper',
+  'iron', 'gold', 'golden', 'diamond', 'netherite', 'leather', 'chainmail',
+  'zinc', 'brass'
+].sort((a, b) => b.length - a.length)
+
+// "minecraft:oak_stairs" -> family "minecraft:stairs", variant "oak".
+// Keeps the mod in the key so two mods' "gears" never merge.
+function familyOf(id) {
+  const [mod, rawName] = id.includes(':') ? id.split(':') : ['minecraft', id]
+  const name = rawName.split('/').pop()
+
+  for (const v of VARIANTS) {
+    if (!name.startsWith(v + '_')) continue
+    const rest = name.slice(v.length + 1)
+    // Don't fold away the whole name ("oak_log" -> "log" is fine, "oak" isn't).
+    if (rest) return { family: mod + ':' + rest, variant: v }
+  }
+  return { family: id, variant: null }
+}
+
+const DUMP = process.env.DUMP_PATH || path.join(
+  process.env.APPDATA || '',
+  'ModrinthApp', 'profiles', 'Aero SMP', 'kubejs', 'exported', 'automation_dump.json'
+)
+// GitHub Pages serves from /docs, hence the folder name.
+const OUT = path.join(__dirname, 'docs', 'data.js')
+
+// Recipe type -> the machine you'd build to automate it.
+const MACHINES = {
+  'minecraft:crafting_shaped': 'Crafting',
+  'minecraft:crafting_shapeless': 'Crafting',
+  'minecraft:smelting': 'Furnace',
+  'minecraft:blasting': 'Blast Furnace',
+  'minecraft:smoking': 'Smoker',
+  'minecraft:campfire_cooking': 'Campfire',
+  'minecraft:stonecutting': 'Stonecutter',
+  'minecraft:smithing_transform': 'Smithing',
+  'minecraft:smithing_trim': 'Smithing',
+  'create:mixing': 'Mixer',
+  'create:compacting': 'Compacting',
+  'create:pressing': 'Mechanical Press',
+  'create:cutting': 'Mechanical Saw',
+  'create:milling': 'Millstone',
+  'create:crushing': 'Crushing Wheels',
+  'create:splashing': 'Bulk Washing',
+  'create:haunting': 'Bulk Haunting',
+  'create:smoking': 'Bulk Smoking',
+  'create:blasting': 'Bulk Blasting',
+  'create:filling': 'Spout',
+  'create:emptying': 'Item Drain',
+  'create:deploying': 'Deployer',
+  'create:item_application': 'Item Application',
+  'create:mechanical_crafting': 'Mechanical Crafting',
+  'create:sequenced_assembly': 'Sequenced Assembly',
+  'create:sandpaper_polishing': 'Sandpaper Polishing',
+  'create:mystery_conversion': 'Mystery Conversion',
+  'create:crafting_shaped': 'Crafting',
+  'create:crafting_shapeless': 'Crafting',
+  'createbigcannons:casting': 'Cannon Casting',
+  'createbigcannons:drill_boring': 'Cannon Boring',
+  'createbigcannons:melting': 'Melting',
+  'sliceanddice:cutting_board': 'Cutting Board',
+  'farmersdelight:cooking': 'Cooking Pot',
+  'farmersdelight:cutting': 'Cutting Board'
+}
+
+// Mods worth tracking, i.e. the ones with an automation angle. Unticking
+// "Create & addons only" on the site shows everything regardless.
+// Note: the Aeronautics bundle registers under aeronautics/offroad/simulated,
+// not `sable` â€” `sable` is the ship physics layer and has no items of its own.
+const TRACKED_MODS = new Set([
+  'create', 'aeronautics', 'offroad', 'simulated', 'createbigcannons',
+  'numismatics', 'create_radar', 'copycats', 'sliceanddice',
+  'farmersdelight', 'moredelight', 'ends_delight', 'oceansdelight',
+  'mynethersdelight', 'minecraft'
+])
+
+function prettify(id) {
+  const name = id.includes(':') ? id.split(':')[1] : id
+  return name.split('/').pop().split('_')
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
+}
+
+function machineFor(type) {
+  return MACHINES[type] || prettify(type)
+}
+
+// The machine an item is filed under. Prefer a real machine over plain crafting,
+// so e.g. Andesite Alloy files under Mixer rather than Crafting.
+function primaryMachine(machines) {
+  return machines.find(m => !TRIVIAL_MACHINES.has(m)) || machines[0]
+}
+
+// A sequenced assembly's `results` is a weighted pool, not a list of products:
+// the high-chance entry is what you actually get, and the rest are failure
+// byproducts (precision mechanism can spit out a clock or an iron ingot). Only the
+// top entry is a real way to make something.
+function realOutputs(recipe) {
+  const outs = recipe.outputs || []
+  if (recipe.type !== 'create:sequenced_assembly' || outs.length < 2) return outs
+
+  const weight = o => (typeof o.chance === 'number' ? o.chance : 1)
+  const best = Math.max(...outs.map(weight))
+  return outs.filter(o => weight(o) === best)
+}
+
+// Works out what's automatable by fixpoint: start from the seed resources, then
+// repeatedly mark any item that some recipe can make from already-automatable
+// inputs. Stops when a pass adds nothing new.
+//
+// Cycles fall out correctly for free: diamond only comes from a diamond block,
+// which only comes from diamonds, so neither is ever reached from a seed.
+function solve(recipes, tags) {
+  const auto = new Set(Object.keys(SEEDS))
+
+  // A tag is satisfied if ANY item in it is automatable.
+  const tagOk = tag => (tags[tag] || []).some(id => auto.has(id))
+  const inputOk = i => (i.id.startsWith('#') ? tagOk(i.id) : auto.has(i.id))
+
+  let pass = 0
+  for (;;) {
+    let added = 0
+    pass++
+
+    for (const r of recipes) {
+      if (!(r.inputs || []).every(inputOk)) continue
+      for (const o of realOutputs(r)) {
+        if (o.fluid || o.id.startsWith('#')) continue
+        if (!auto.has(o.id)) {
+          auto.add(o.id)
+          added++
+        }
+      }
+    }
+
+    if (!added) break
+  }
+
+  console.log(`Solver settled after ${pass} passes: ${auto.size} automatable ids.`)
+  return auto
+}
+
+function main() {
+  if (!fs.existsSync(DUMP)) {
+    console.error(`No dump at:\n  ${DUMP}\n\nRun /reload in-game first (see README).`)
+    process.exit(1)
+  }
+
+  const dump = JSON.parse(fs.readFileSync(DUMP, 'utf8'))
+  const tags = dump.tags || {}
+  const auto = solve(dump.recipes, tags)
+
+  // One entry per craftable item, listing every way to make it.
+  const items = new Map()
+
+  for (const recipe of dump.recipes) {
+    const machine = machineFor(recipe.type)
+
+    for (const out of realOutputs(recipe)) {
+      // Tags can't be an output in practice, and fluids aren't a checklist item.
+      if (out.fluid || out.id.startsWith('#')) continue
+
+      const mod = out.id.split(':')[0]
+      if (!items.has(out.id)) {
+        items.set(out.id, {
+          id: out.id,
+          name: prettify(out.id),
+          mod: mod,
+          tracked: TRACKED_MODS.has(mod),
+          machines: new Set(),
+          recipes: []
+        })
+      }
+      const item = items.get(out.id)
+      item.machines.add(machine)
+      item.recipes.push({
+        machine: machine,
+        type: recipe.type,
+        inputs: (recipe.inputs || []).map(i => i.id).filter((v, i, a) => a.indexOf(v) === i)
+      })
+    }
+  }
+
+  const list = [...items.values()]
+    .map(i => {
+      const machines = [...i.machines].sort()
+      const fam = familyOf(i.id)
+      return {
+        ...i,
+        machines: machines,
+        primary: primaryMachine(machines),
+        // Makeable only by plain crafting/stonecutter. Still automatable via
+        // mechanical crafters â€” this just drives an optional filter.
+        trivial: machines.every(m => TRIVIAL_MACHINES.has(m)),
+        auto: auto.has(i.id) || SEEDS[i.id] !== undefined,
+        seed: SEEDS[i.id] || null,
+        family: fam.family,
+        variant: fam.variant
+      }
+    })
+    .sort((a, b) => a.id.localeCompare(b.id))
+
+  // Share links encode progress by item index, so they're only valid against the
+  // exact item list that produced them. This fingerprint lets the site detect a
+  // link made before the pack changed instead of applying it to the wrong items.
+  let h = 0
+  for (const i of list) {
+    for (let c = 0; c < i.id.length; c++) h = (Math.imul(h, 31) + i.id.charCodeAt(c)) | 0
+  }
+  const fingerprint = list.length.toString(36) + '-' + (h >>> 0).toString(36)
+
+  const data = {
+    generated: dump.generated,
+    sourceRecipeCount: dump.recipeCount,
+    fingerprint: fingerprint,
+    items: list
+  }
+
+  fs.mkdirSync(path.dirname(OUT), { recursive: true })
+  fs.writeFileSync(OUT, `window.AUTOMATION_DATA = ${JSON.stringify(data)}\n`)
+
+  const mods = [...new Set(list.map(i => i.mod))].sort()
+  const shown = list.filter(i => i.tracked && i.auto)
+  const rows = new Set(shown.map(i => i.family))
+  console.log(`Read ${dump.recipeCount} recipes and ${Object.keys(tags).length} tags.`)
+  console.log(`Wrote ${list.length} items across ${mods.length} mods to docs/data.js`)
+  console.log(`  automatable: ${list.filter(i => i.auto).length}`)
+  console.log(`  manual (needs mining/loot): ${list.filter(i => !i.auto).length}`)
+  console.log(`  plain-crafting only: ${list.filter(i => i.trivial).length}`)
+  console.log(`Default view: ${shown.length} items folded into ${rows.size} rows.`)
+  console.log(`Fingerprint: ${fingerprint} (share links are tied to this)`)
+}
+
+main()
+

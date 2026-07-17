@@ -154,22 +154,21 @@ const farmed = {
   // the drowned farm ruled out above, it moved to `mined` below instead of
   // dropping to manual. Ore mining is still on the table; grinding drowned isn't.
 
-  // --- Piglin bartering ------------------------------------------------------
-  // A trade mechanic, not a mob grinder, so it's still in scope even with mob
-  // farms ruled out. Bartering isn't a recipe, so soul_sand can't be derived any
-  // other way.
+  // --- Piglin bartering: NOT NEEDED ------------------------------------------
+  // There are no bartering seeds. This section is a gravestone so nobody re-adds
+  // one by reflex. The saga: soul_sand was seeded here as "the only farmed source
+  // of soul sand", and quartz hung off it (soul_sand -> quartz via splashing).
+  // But soul_sand itself IS derivable from a cobble gen:
+  //   cobble -(mill)-> gravel -(crush)-> sand -(bulk haunt)-> soul_sand   [all 100%]
+  // so it never needed a seed. Verified by removing it: automatable count
+  // unchanged (1491), and soul_sand / quartz / gold_nugget all stay reachable.
   //
-  // Quartz does NOT need its own seed here, despite two separate reasons it
-  // might look like it should: it was seeded directly for a while (removed as
-  // redundant once, since prismarine crystals from the guardian farm ALSO made
-  // it at 100%; then re-added when the guardian farm was ruled out). Turns out
-  // BOTH were unnecessary — soul_sand alone reaches quartz via
-  // create:splashing at 0.125%, and soul_sand is already seeded below. Verified
-  // by removing the direct quartz seed and confirming the automatable count
-  // didn't move. Use path.js if a future change makes this look wrong again
-  // rather than re-adding the seed by feel — check whether it's actually needed
-  // first.
-  'minecraft:soul_sand': 'Piglin bartering',
+  // Consequence worth noting: the whole gold + quartz + rose-quartz + precision
+  // -mechanism chain is now fully cobble-gen-derived, with zero dependence on
+  // piglin bartering or any nether trip. Run `node path.js minecraft:quartz` to
+  // see it. If something here ever looks like it needs a bartering seed again,
+  // trace it with path.js FIRST — this has been a false alarm three times now
+  // (quartz twice, soul_sand once).
 }
 
 // Dug up and fed in by hand. The machines downstream are still fully automated —

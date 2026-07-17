@@ -77,13 +77,13 @@ machines you'd build, in order, with each step's chance and yield. Ends with
 "Needs mining: ..." if the path touches any `mined` seed, or "Fully hands-off"
 if not.
 
-This exists because `seeds.js` had accumulated dead weight that only showed up
-once someone traced a chain by hand: quartz was seeded directly, TWICE
-(removed both times), when soul_sand already reached it on its own; sugar and
-glass_bottle were seeded via the witch farm when they had independent routes
-that had nothing to do with it. `path.js` finds these indirect routes
-automatically instead of relying on someone noticing by inspection — run it
-on a candidate seed's target before adding the seed, not after.
+This exists because `seeds.js` kept accumulating dead weight that only showed up
+once someone traced a chain by hand: quartz was seeded directly twice, soul_sand
+once, sugar and glass_bottle via a witch farm — every one of them already had an
+indirect route (the quartz/soul_sand chain bottoms out at a cobble gen through
+bulk haunting). `path.js` finds those routes automatically instead of relying on
+someone noticing by inspection — run it on a candidate seed's target before adding
+the seed, not after.
 
 It picks the highest-yield (chance × count) recipe at each step, so a 100%
 guaranteed recipe always wins over a probabilistic one. This mattered in
@@ -126,18 +126,22 @@ you'd expect. Both of these were verified by deleting the seed and confirming th
 output didn't change:
 
 - **Iron**: cobble -(mill)-> gravel -(wash)-> iron nugget.
-- **Gold**: cobble -> gravel -> sand -(wash)-> clay -> terracotta -(mill)-> red sand
-  -(wash)-> gold nugget. There's also a faster, fully deterministic route that skips
-  sand/clay entirely: cobble -> diorite -(craft w/ quartz)-> granite -(mill)-> red
-  sand, all 100% guaranteed. Only the final wash step (red sand -> gold nugget,
-  0.125% for 3) is random — everything upstream of it is unlimited on demand.
-- **Quartz** is on the `farmed` list as piglin bartering. It used to be seeded under
-  the (wrong) id `minecraft:nether_quartz` — a silent no-op for a long time, since
-  that id doesn't exist (the ore block is `nether_quartz_ore`, the item is plain
-  `quartz`). Fixed, and it matters now: quartz used to also be reachable via crushing
-  guardian-farm prismarine crystals, but that route is gone (see below), so bartering
-  is its only remaining farmed source. Losing it drops the whole granite/red-sand/
-  gold-washing chain, plus rose quartz and precision mechanisms, to manual.
+- **Gold**: cobble -> gravel -> granite -(mill)-> red sand -(wash)-> gold nugget
+  (0.125% x3). The granite comes from diorite crafted with quartz; only the final
+  wash is random, everything upstream is 100% and unlimited on demand.
+- **Quartz** needs no seed at all: cobble -(mill)-> gravel -(crush)-> sand
+  -(bulk haunt)-> soul_sand -(wash)-> quartz, every step 100% until the wash.
+  This one took three false alarms to settle — quartz was seeded directly twice
+  (once under the wrong id `minecraft:nether_quartz`, which doesn't exist: the ore
+  block is `nether_quartz_ore`, the item is plain `quartz`), and soul_sand was
+  seeded once as "the only farmed source of soul sand" — but soul sand is itself a
+  cobble derivative via bulk haunting. `node path.js minecraft:quartz` shows the
+  full chain. **There are no piglin-bartering seeds; the whole gold/quartz/
+  precision-mechanism tree is cobble-gen-derived with no nether trip.**
+
+The moral, now written into `seeds.js`: before adding a seed because something
+"looks like it needs one", trace the target with `path.js` first. Every bartering
+seed anyone reached for turned out to be redundant.
 
 ### Hostile-mob grinders are ruled out
 

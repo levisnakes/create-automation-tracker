@@ -156,16 +156,19 @@ const farmed = {
 
   // --- Piglin bartering ------------------------------------------------------
   // A trade mechanic, not a mob grinder, so it's still in scope even with mob
-  // farms ruled out. Bartering isn't a recipe, so these can't be derived any
+  // farms ruled out. Bartering isn't a recipe, so soul_sand can't be derived any
   // other way.
   //
-  // Quartz is back here (previously removed as redundant, since prismarine
-  // crystals from the guardian farm ALSO produced it at 100%). With the guardian
-  // farm gone, this is quartz's only remaining farmed route — and it's
-  // load-bearing: diorite -> granite -> red_sand (the whole gold-washing chain)
-  // runs through quartz. Drop this and that chain, plus rose quartz and
-  // precision mechanisms, all fall back to MANUAL.
-  'minecraft:quartz': 'Piglin bartering',
+  // Quartz does NOT need its own seed here, despite two separate reasons it
+  // might look like it should: it was seeded directly for a while (removed as
+  // redundant once, since prismarine crystals from the guardian farm ALSO made
+  // it at 100%; then re-added when the guardian farm was ruled out). Turns out
+  // BOTH were unnecessary — soul_sand alone reaches quartz via
+  // create:splashing at 0.125%, and soul_sand is already seeded below. Verified
+  // by removing the direct quartz seed and confirming the automatable count
+  // didn't move. Use path.js if a future change makes this look wrong again
+  // rather than re-adding the seed by feel — check whether it's actually needed
+  // first.
   'minecraft:soul_sand': 'Piglin bartering',
 }
 

@@ -66,6 +66,40 @@ node why.js create:clockwork_bearing
 Walks every recipe down to the actual blocker and handles cycles. It shares the
 solver rules with `build.js`, so its answer always matches the site.
 
+### How do I actually make X? (and is a seed really necessary?)
+
+```
+node path.js create:brass_ingot
+```
+
+Prints a real, working recipe chain from seeds down to the target — the
+machines you'd build, in order, with each step's chance and yield. Ends with
+"Needs mining: ..." if the path touches any `mined` seed, or "Fully hands-off"
+if not.
+
+This exists because `seeds.js` had accumulated dead weight that only showed up
+once someone traced a chain by hand: quartz was seeded directly, TWICE
+(removed both times), when soul_sand already reached it on its own; sugar and
+glass_bottle were seeded via the witch farm when they had independent routes
+that had nothing to do with it. `path.js` finds these indirect routes
+automatically instead of relying on someone noticing by inspection — run it
+on a candidate seed's target before adding the seed, not after.
+
+Two implementation notes if this needs touching again:
+
+- It picks the highest-yield (chance × count) recipe at each step, so a 100%
+  guaranteed recipe always wins over a probabilistic one — same reasoning as
+  the manual gold-efficiency comparison that prompted building this.
+- Candidate recipes are restricted to inputs from a *strictly earlier* solver
+  pass than the item itself (the same fixed-point `build.js`/`why.js` already
+  compute, just with the pass number recorded). This is what makes the tool
+  provably cycle-free and fast: an earlier ancestor-tracking version of this
+  tried to detect and backtrack out of cycles after the fact, and blew up
+  exponentially on this pack's densely interconnected granite/quartz/diorite/
+  stone-type tags. Restricting to strictly-decreasing depth sidesteps the
+  problem structurally instead of detecting it — there is no cycle to detect,
+  by construction.
+
 `seeds.js` is deliberately thin, because Create derives more from a cobble gen than
 you'd expect. Both of these were verified by deleting the seed and confirming the
 output didn't change:
@@ -187,6 +221,8 @@ tick onto the wrong item. If you change mods, re-share your links.
   results look wrong.**
 - `why.js` — debugging tool: explains why an item is or isn't automatable. Not part of
   the site build.
+- `path.js` — debugging tool: prints a real recipe chain from seeds to a target item.
+  Also not part of the site build.
 - `build.js` — dump -> site data, plus the solver. Machine names in `MACHINES`,
   tracked mods in `TRACKED_MODS`, variant prefixes in `VARIANTS`, and the
   make-anything machines in `GENERIC_MACHINES` (exported to the site, so their names

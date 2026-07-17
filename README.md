@@ -85,20 +85,41 @@ that had nothing to do with it. `path.js` finds these indirect routes
 automatically instead of relying on someone noticing by inspection — run it
 on a candidate seed's target before adding the seed, not after.
 
-Two implementation notes if this needs touching again:
+It picks the highest-yield (chance × count) recipe at each step, so a 100%
+guaranteed recipe always wins over a probabilistic one. This mattered in
+practice: for `minecraft:gold_nugget`, soul_sand's route (0.02%) and the
+granite/red_sand route (0.125% × 3, over 18× better) are BOTH valid, and the
+tool has to actually find and prefer the second one, not just whichever is
+"reachable soonest".
 
-- It picks the highest-yield (chance × count) recipe at each step, so a 100%
-  guaranteed recipe always wins over a probabilistic one — same reasoning as
-  the manual gold-efficiency comparison that prompted building this.
-- Candidate recipes are restricted to inputs from a *strictly earlier* solver
-  pass than the item itself (the same fixed-point `build.js`/`why.js` already
-  compute, just with the pass number recorded). This is what makes the tool
-  provably cycle-free and fast: an earlier ancestor-tracking version of this
-  tried to detect and backtrack out of cycles after the fact, and blew up
-  exponentially on this pack's densely interconnected granite/quartz/diorite/
-  stone-type tags. Restricting to strictly-decreasing depth sidesteps the
-  problem structurally instead of detecting it — there is no cycle to detect,
-  by construction.
+Three implementation attempts, in case this needs touching again — the
+middle one is a trap worth knowing about, since it looks correct at a glance:
+
+1. **Greedy, no cycle handling.** Broke immediately on quartz itself: its
+   highest-yield recipe cuts a quartz block, but a quartz block is *crafted
+   from* quartz. "quartz ← quartz_block ← quartz" isn't a path, it's a
+   requirement to already have what you're making.
+2. **Restrict candidates to inputs from a strictly-earlier solver pass than
+   the item itself** (reusing the same fixed-point `build.js`/`why.js` already
+   compute, with the pass number recorded). This is provably cycle-free and
+   was fast — but it's *wrong*, not just conservative: an item's pass number
+   is set by whichever recipe reaches it FASTEST, not the best one, so this
+   silently excluded any genuinely-better recipe that happens to need a
+   deeper chain. It's exactly how the tool got gold_nugget wrong at first —
+   soul_sand reaches it at pass 1, so the pass-5 red_sand route got thrown
+   out outright, even though it's over 18× better.
+3. **What's actually in the file now:** real ancestor-tracking (an id
+   currently being built can't appear again beneath itself — that's the
+   actual cycle check, not pass numbers) with backtracking to the next-best
+   candidate on failure, PLUS caching both successes and failures
+   unconditionally (first result for a given id wins, forever, regardless of
+   which ancestor chain reached it). Caching only successes wasn't enough —
+   this pack's granite/quartz/diorite/stone-type tags are so densely
+   interconnected that some items fail constantly (e.g. anything needing a
+   quartz block fails every time quartz is already an ancestor, which is
+   often), and without caching THAT, every occurrence re-explores the same
+   dead end from scratch. Caching failures too is what actually fixed the
+   exponential blowup; runs in ~0.2s now.
 
 `seeds.js` is deliberately thin, because Create derives more from a cobble gen than
 you'd expect. Both of these were verified by deleting the seed and confirming the

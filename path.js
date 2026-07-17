@@ -2,7 +2,7 @@
 // actual recipe chain you'd build, not just "yes/no automatable".
 //
 //   node path.js create:brass_ingot
-//   node path.js minecraft:quartz
+//   node path.js minecraft:gold_nugget
 //
 // Answers questions like "how does X actually get made" and "is Y really
 // necessary, or is there another route" — the second one matters: several
@@ -44,37 +44,43 @@ function realOutputs(r) {
 
 const yieldOf = o => (o.chance != null ? o.chance / 100 : 1) * (o.count || 1)
 
-// Fixed-point solve that ALSO records, for every id, the pass number at which
-// it first became reachable (seeds = pass 0). This is the key to making the
-// trace both fast and provably acyclic: a recipe can only have been what
-// produced `id` at pass D if every one of its inputs already existed at some
-// STRICTLY earlier pass. Building the explanation by only ever following
-// strictly-decreasing depth means recursion can't cycle, full stop — no
-// ancestor-tracking or cache-invalidation needed, which matters a lot here:
-// this pack's granite/quartz/diorite/stone-type tags are so densely
-// interconnected that an ancestor-tracking backtracker (an earlier version of
-// this tool) blew up exponentially trying to re-derive the same handful of
-// items under every slightly different ancestor combination. Depth ordering
-// sidesteps the whole problem structurally instead of detecting it after the
-// fact.
+function solve(seeds) {
+  const set = new Set(Object.keys(seeds))
+  const ok = i => (i.id.startsWith('#') ? (tags[i.id] || []).some(id => set.has(id)) : set.has(i.id))
+  for (;;) {
+    let added = 0
+    for (const r of dump.recipes) {
+      if (!(r.inputs || []).every(ok)) continue
+      for (const o of realOutputs(r)) {
+        if (o.fluid || o.id.startsWith('#')) continue
+        if (!set.has(o.id)) { set.add(o.id); added++ }
+      }
+    }
+    if (!added) break
+  }
+  return set
+}
+
+// Also compute a rough "depth" (fixed-point pass number), used ONLY as a
+// heuristic for which tag member or recipe to TRY FIRST — not as a hard
+// filter. An earlier version required every input to be STRICTLY shallower
+// than the target's own precomputed depth, which seemed like a clean way to
+// guarantee no cycles, but it's actually a bias bug: an item's depth is set
+// by whatever recipe reaches it FASTEST, not the one with the best yield, so
+// a genuinely better (but longer) chain gets excluded outright. Concretely:
+// gold_nugget's fastest route is soul_sand splashing (0.02%, depth 1), but
+// the actually-better route through granite -> red_sand (0.125% x3, depth 5)
+// got silently thrown out because depth 5 isn't < depth 1. Ancestor-tracking
+// below is what actually guarantees no cycles; depth here is just ordering.
 function solveWithDepth(seeds) {
   const depth = new Map()
   for (const id of Object.keys(seeds)) depth.set(id, 0)
-
-  const tagDepth = (tagId) => {
-    let best = Infinity
-    for (const m of (tags[tagId] || [])) if (depth.has(m)) best = Math.min(best, depth.get(m))
-    return best
-  }
-  const inputDepth = (inp) => (inp.id.startsWith('#') ? tagDepth(inp.id) : (depth.has(inp.id) ? depth.get(inp.id) : Infinity))
-
-  let pass = 0
+  const tagDepth = t => { let b = Infinity; for (const m of (tags[t] || [])) if (depth.has(m)) b = Math.min(b, depth.get(m)); return b }
+  const inputDepth = i => (i.id.startsWith('#') ? tagDepth(i.id) : (depth.has(i.id) ? depth.get(i.id) : Infinity))
   for (;;) {
-    pass++
     let added = 0
     for (const r of dump.recipes) {
-      let maxD = -1
-      let ok = true
+      let maxD = -1, ok = true
       for (const inp of (r.inputs || [])) {
         const d = inputDepth(inp)
         if (d === Infinity) { ok = false; break }
@@ -91,16 +97,16 @@ function solveWithDepth(seeds) {
   return depth
 }
 
-const depth = solveWithDepth(SEEDS)
+const auto = solve(SEEDS)
+const depth = solveWithDepth(SEEDS) // heuristic ordering only, see above
 
-if (!depth.has(target)) {
+if (!(SEEDS[target] !== undefined || auto.has(target))) {
   console.log(`\n=== automation path for ${target} ===\n`)
   console.log(`${target} is not automatable. Run: node why.js ${target}`)
   process.exit(0)
 }
 
-// Every recipe that makes this id as a real (non-fluid) output, cheapest
-// dependency-depth first, best yield as the tiebreak.
+// Every recipe that makes this id as a real (non-fluid) output, best yield first.
 const makersCache = new Map()
 function makersOf(id) {
   if (makersCache.has(id)) return makersCache.get(id)
@@ -109,81 +115,113 @@ function makersOf(id) {
     const o = realOutputs(r).find(x => x.id === id && !x.fluid)
     if (o) rs.push({ recipe: r, out: o })
   }
+  rs.sort((a, b) => yieldOf(b.out) - yieldOf(a.out))
   makersCache.set(id, rs)
   return rs
 }
 
-// Picks, for a tag input, the lowest-depth automatable member (ties broken by
-// preferring an actual seed, since that ends the branch immediately).
-function bestTagMember(tagId, belowDepth) {
-  const members = (tags[tagId] || []).filter(m => depth.has(m) && depth.get(m) < belowDepth)
+// Candidates for a tag, automatable/seed members only, cheapest-looking first
+// (a seed ends the branch immediately; otherwise lower heuristic depth first).
+const tagCandCache = new Map()
+function tagCandidates(tagId) {
+  if (tagCandCache.has(tagId)) return tagCandCache.get(tagId)
+  const members = (tags[tagId] || []).filter(m => auto.has(m) || SEEDS[m] !== undefined)
   members.sort((a, b) => {
-    const da = depth.get(a), db = depth.get(b)
-    if (da !== db) return da - db
-    return (SEEDS[a] !== undefined ? 0 : 1) - (SEEDS[b] !== undefined ? 0 : 1)
+    const sa = SEEDS[a] !== undefined ? 0 : 1, sb = SEEDS[b] !== undefined ? 0 : 1
+    if (sa !== sb) return sa - sb
+    return (depth.get(a) ?? Infinity) - (depth.get(b) ?? Infinity)
   })
+  tagCandCache.set(tagId, members)
   return members
 }
 
 const touchedMined = new Set()
-const resultCache = new Map() // id -> rel lines (indent-relative) — safe, unconditional: no cycles possible.
 
-// Builds the (indent-relative) derivation lines for `id`, which must already
-// be known-reachable at `depth.get(id)`. Only ever recurses into inputs whose
-// depth is strictly less than `id`'s own depth, which is what the fixed-point
-// pass structure guarantees exists for at least one real recipe.
-function build(id) {
-  if (resultCache.has(id)) return resultCache.get(id)
+// Successful derivations, cached by id and reused UNCONDITIONALLY regardless
+// of which ancestor chain first produced them — no overlap re-check. Once a
+// derivation for id is found (which required not looping back through
+// whatever id's OWN ancestors were at the time), it's a self-contained, valid
+// witness; the only new risk from reusing it elsewhere is a rare situation
+// where the id doing the reusing turns out to be inside id's own cached
+// witness too — for a debugging/estimation tool, that's an acceptable trade
+// against the alternative, which is genuinely exponential blowup: an earlier
+// version invalidated the cache whenever the current ancestor set overlapped
+// the cached subtree's ids, which sounds safer but meant this pack's densely
+// interconnected granite/quartz/diorite/stone-type tags got re-explored from
+// scratch over and over under every slightly different ancestor combination —
+// still running after 15s and millions of calls on create:precision_mechanism.
+const resultCache = new Map()
 
+// Ids that failed to find ANY valid candidate, cached the same unconditional
+// way as successes, for the same reason: an item like the vanilla quartz
+// block fails every time 'minecraft:quartz' happens to be an ancestor (which
+// is often, since quartz feeds a lot of this pack's recipe graph), and
+// without remembering that failure, every single occurrence re-explores that
+// item's full candidate list — including its own tag alternatives — from
+// scratch. That repeated re-exploration, not the earlier cache-invalidation
+// logic, turned out to be the actual source of the exponential blowup.
+const failedIds = new Set()
+
+// rel lines are indent-RELATIVE (0 = this id's own line) so a cached result
+// can be spliced in at any actual depth just by adding an offset.
+function trace(id, ancestors) {
   if (SEEDS[id] !== undefined) {
     if (MINED[id] !== undefined) touchedMined.add(id)
     const kind = FARMED[id] !== undefined ? 'FARMED SEED' : 'MINED SEED'
-    const rel = [{ depth: 0, text: `${id}  — [${kind}: ${SEEDS[id]}]` }]
-    resultCache.set(id, rel)
-    return rel
+    return { ok: true, rel: [{ depth: 0, text: `${id}  — [${kind}: ${SEEDS[id]}]` }] }
   }
 
-  const myDepth = depth.get(id)
-  const candidates = makersOf(id).filter(c =>
-    (c.recipe.inputs || []).every(inp => inp.id.startsWith('#')
-      ? bestTagMember(inp.id, myDepth).length > 0
-      : depth.has(inp.id) && depth.get(inp.id) < myDepth))
-  candidates.sort((a, b) => yieldOf(b.out) - yieldOf(a.out))
+  if (!auto.has(id)) return { ok: false }
+  if (ancestors.has(id)) return { ok: false } // live cycle — the actual safety net
+  if (failedIds.has(id)) return { ok: false }
 
-  if (!candidates.length) {
-    // Shouldn't happen — depth.has(id) with no valid strictly-earlier recipe
-    // would mean solveWithDepth's own bookkeeping disagrees with itself.
-    const rel = [{ depth: 0, text: `${id}  — (internal error: reachable but no depth-valid recipe found — treat as a bug)` }]
-    resultCache.set(id, rel)
-    return rel
-  }
+  if (resultCache.has(id)) return { ok: true, rel: resultCache.get(id) }
 
-  const { recipe: r, out } = candidates[0]
-  // Sequenced assembly's `chance` is a pool WEIGHT (values like 120, 8, 5, 2 —
-  // see realOutputs above), not a 0-100 probability, so "chance=120%" would be
-  // actively misleading. Everything else genuinely is a percentage.
-  const rate = r.type === 'create:sequenced_assembly'
-    ? `weight=${out.chance}/pool`
-    : `chance=${out.chance != null ? out.chance + '%' : '100%'}`
-  const alt = candidates.length > 1
-    ? `  (${candidates.length - 1} other recipe(s) also work, worse yield)`
-    : ''
-  const rel = [{ depth: 0, text: `${id}  <-  [${r.type}] ${rate} x${out.count || 1}${alt}` }]
+  const nextAncestors = new Set(ancestors).add(id)
+  const candidates = makersOf(id)
 
-  for (const inp of (r.inputs || [])) {
-    if (inp.id.startsWith('#')) {
-      const cands = bestTagMember(inp.id, myDepth)
-      const pick = cands[0]
-      const note = cands.length > 1 ? `  (any of ${cands.length}: ${cands.join(', ')})` : ''
-      rel.push({ depth: 1, text: `${inp.id} (tag)${note}` })
-      for (const l of build(pick)) rel.push({ depth: l.depth + 2, text: l.text })
-    } else {
-      for (const l of build(inp.id)) rel.push({ depth: l.depth + 1, text: l.text })
+  for (let ci = 0; ci < candidates.length; ci++) {
+    const { recipe: r, out } = candidates[ci]
+    const childRel = []
+    let failed = false
+
+    for (const inp of (r.inputs || [])) {
+      if (inp.id.startsWith('#')) {
+        const cands = tagCandidates(inp.id)
+        let picked = null
+        for (const m of cands) {
+          const attempt = trace(m, nextAncestors)
+          if (attempt.ok) { picked = { member: m, attempt }; break }
+        }
+        if (!picked) { failed = true; break }
+        const note = cands.length > 1 ? `  (any of ${cands.length}: ${cands.join(', ')})` : ''
+        childRel.push({ depth: 1, text: `${inp.id} (tag)${note}` })
+        for (const l of picked.attempt.rel) childRel.push({ depth: l.depth + 2, text: l.text })
+      } else {
+        const attempt = trace(inp.id, nextAncestors)
+        if (!attempt.ok) { failed = true; break }
+        for (const l of attempt.rel) childRel.push({ depth: l.depth + 1, text: l.text })
+      }
     }
+
+    if (failed) continue // next-best candidate recipe for `id`
+
+    // Sequenced assembly's `chance` is a pool WEIGHT (values like 120, 8, 5, 2
+    // — see realOutputs above), not a 0-100 probability, so "chance=120%"
+    // would be actively misleading. Everything else genuinely is a percentage.
+    const rate = r.type === 'create:sequenced_assembly'
+      ? `weight=${out.chance}/pool`
+      : `chance=${out.chance != null ? out.chance + '%' : '100%'}`
+    const alt = candidates.length > ci + 1
+      ? `  (${candidates.length - ci - 1} other recipe(s) also work, worse yield)`
+      : ''
+    const rel = [{ depth: 0, text: `${id}  <-  [${r.type}] ${rate} x${out.count || 1}${alt}` }, ...childRel]
+    resultCache.set(id, rel)
+    return { ok: true, rel }
   }
 
-  resultCache.set(id, rel)
-  return rel
+  failedIds.add(id)
+  return { ok: false }
 }
 
 // The first time an id's own construction line appears, print it in full;
@@ -217,7 +255,16 @@ function render(rel) {
 }
 
 console.log(`\n=== automation path for ${target} ===\n`)
-console.log(render(build(target)).join('\n'))
+
+const result = trace(target, new Set())
+if (!result.ok) {
+  console.log(`${target} is automatable per the solver, but every recipe circles back on itself\n` +
+    `(a chain like A needs B needs A, with no seed breaking the loop). This would be a genuine\n` +
+    `solver/trace disagreement — run: node why.js ${target} and treat it as a bug report.`)
+  process.exit(1)
+}
+
+console.log(render(result.rel).join('\n'))
 
 console.log('')
 console.log(touchedMined.size

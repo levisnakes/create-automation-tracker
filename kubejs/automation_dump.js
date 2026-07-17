@@ -24,6 +24,11 @@ ServerEvents.recipes(event => {
 
   var tags = resolveTags(recipes)
 
+  // Confirms the alternatives-vs-required fix (see collectSlot below) landed
+  // correctly. Remove once verified — it's not used by build.js.
+  logRawSample('minecraft:hopper')
+  logRawSample('minecraft:trapped_chest')
+
   // JsonIO paths are relative to the profile root, and it won't create missing dirs.
   JsonIO.write('kubejs/exported/automation_dump.json', {
     generated: new Date().toString(),
@@ -36,6 +41,21 @@ ServerEvents.recipes(event => {
   console.info('[automation_dump] wrote ' + recipes.length + ' recipes (' + failed +
     ' skipped), ' + Object.keys(tags).length + ' tags')
 })
+
+function logRawSample(id) {
+  var r = recipeById(id)
+  if (!r) { console.info('[automation_dump] sample ' + id + ': not found'); return }
+  console.info('[automation_dump] RAW ' + id + ': ' + rawJson(r))
+}
+
+function recipeById(id) {
+  var found = null
+  event.forEachRecipe({}, r => {
+    if (found) return
+    if (idOf(r) === id) found = r
+  })
+  return found
+}
 
 // Most Create recipes take tag inputs (#c:ingots/iron), so the tracker needs to
 // know what's in each tag to work out whether an input is obtainable.
@@ -53,6 +73,9 @@ function resolveTags(recipes) {
     inputs = recipes[i].inputs
     for (j = 0; j < inputs.length; j++) {
       id = inputs[j].id
+      // Synthetic OR-groups (see collectSlot) already know their own members —
+      // no game API to call, just register them directly.
+      if (inputs[j].anyOf) { tags[id] = inputs[j].anyOf; continue }
       if (id && id.charAt(0) === '#') wanted[id] = true
     }
   }
@@ -63,8 +86,8 @@ function resolveTags(recipes) {
     if (items !== null) tags[names[i]] = items
   }
 
-  console.info('[automation_dump] resolved ' + Object.keys(tags).length + '/' +
-    names.length + ' tags')
+  console.info('[automation_dump] resolved ' + Object.keys(tags).length + ' tags total (' +
+    names.length + ' real, ' + (Object.keys(tags).length - names.length) + ' synthetic OR-groups)')
   return tags
 }
 
@@ -119,8 +142,8 @@ function transitionalIds(json) {
   var i
 
   // Create 6 spells this snake_case; older/other mods may use camelCase.
-  collectStacks(json.transitional_item, found)
-  collectStacks(json.transitionalItem, found)
+  collectAndList(json.transitional_item, found)
+  collectAndList(json.transitionalItem, found)
   for (i = 0; i < found.length; i++) out[found[i].id] = true
   return out
 }
@@ -144,12 +167,14 @@ function idOf(r) {
 }
 
 // Create 6 uses `results`; vanilla uses `result`; a few addons use `output(s)`.
+// Outputs aren't alternatives (a recipe has one product), so this stays a flat
+// AND-flatten — only inputs need the OR-vs-AND distinction below.
 function outputsOf(json) {
   var out = []
-  collectStacks(json.result, out)
-  collectStacks(json.results, out)
-  collectStacks(json.output, out)
-  collectStacks(json.outputs, out)
+  collectFlat(json.result, out)
+  collectFlat(json.results, out)
+  collectFlat(json.output, out)
+  collectFlat(json.outputs, out)
   return out
 }
 
@@ -159,13 +184,12 @@ function inputsOf(json) {
   var skip
   var i
 
-  collectStacks(json.ingredients, all)
-  collectStacks(json.ingredient, all)
-  collectStacks(json.key, all)
-  collectStacks(json.input, all)
-  collectStacks(json.inputs, all)
-  // Sequenced assembly keeps its real ingredients inside the per-step sequence.
-  collectStacks(json.sequence, all)
+  collectAndList(json.ingredients, all)
+  collectSlot(json.ingredient, all)
+  collectAndList(json.key, all)
+  collectSlot(json.input, all)
+  collectAndList(json.inputs, all)
+  collectSequence(json.sequence, all)
 
   skip = transitionalIds(json)
   for (i = 0; i < all.length; i++) {
@@ -174,39 +198,82 @@ function inputsOf(json) {
   return out
 }
 
-// Values may be a plain id string, {id,count}, {item:{id}}, or a list of those.
-function collectStacks(node, out) {
+// A collection of AND-required slots: either an array (each element is one slot)
+// or a map (each property is one slot — e.g. shaped recipes' `key`, symbol -> slot).
+function collectAndList(node, out) {
   var i
   var keys
+
+  if (node === undefined || node === null) return
+
+  if (Array.isArray(node)) {
+    for (i = 0; i < node.length; i++) collectSlot(node[i], out)
+    return
+  }
+
+  if (typeof node === 'object') {
+    keys = Object.keys(node)
+    for (i = 0; i < keys.length; i++) {
+      if (keys[i] === 'type') continue
+      collectSlot(node[keys[i]], out)
+    }
+    return
+  }
+
+  collectSlot(node, out)
+}
+
+// ONE required ingredient slot. An array here means alternatives — e.g. a modded
+// cross-compat recipe accepting "any wooden OR trapped chest" for one slot — and
+// only one of them needs to be satisfiable, not all. This used to be the bug:
+// collectStacks flattened every alternative as if it were separately required,
+// which made e.g. minecraft:hopper look like it needed BOTH a wooden chest AND a
+// trapped chest (a chest that can only be made from itself), wrongly blocking it
+// and everything downstream (hopper minecarts, etc).
+//
+// Collapsed into one synthetic "#anyof:..." pseudo-tag so the existing "any tag
+// member automatable" solver logic (tagOk in build.js/why.js) covers it for free —
+// no separate OR-handling needed on the solver side.
+function collectSlot(node, out) {
+  var leaves = []
+  var ids = []
+  var i
+
+  if (node === undefined || node === null) return
+
+  if (Array.isArray(node)) {
+    for (i = 0; i < node.length; i++) collectLeaf(node[i], leaves)
+    if (!leaves.length) return
+    for (i = 0; i < leaves.length; i++) ids.push(leaves[i].id)
+    ids.sort()
+    out.push({ id: '#anyof:' + ids.join('|'), tag: true, anyOf: ids, fluid: false })
+    return
+  }
+
+  collectLeaf(node, out)
+}
+
+// A single non-array ingredient value: bare id/tag string, {tag:...}, {id/item/
+// fluid:...}, or a nested wrapper like {item:{id:...}}.
+function collectLeaf(node, out) {
   var id
+  var keys
+  var i
 
   if (node === undefined || node === null) return
 
   if (typeof node === 'string') {
-    // Bare id, or a tag reference like "#c:ingots/iron".
     out.push({ id: node, fluid: false })
-    return
-  }
-
-  if (Array.isArray(node)) {
-    for (i = 0; i < node.length; i++) collectStacks(node[i], out)
     return
   }
 
   if (typeof node !== 'object') return
 
-  // Tags arrive as {"tag":"c:ingots/iron"} with no leading '#'. Mark them, or
-  // they're indistinguishable from a real item id (e.g. the minecraft:planks tag).
   if (typeof node.tag === 'string') {
-    out.push({
-      id: '#' + node.tag,
-      tag: true,
-      fluid: node.amount !== undefined
-    })
+    out.push({ id: '#' + node.tag, tag: true, fluid: node.amount !== undefined })
     return
   }
 
-  // Fluids carry `amount`; items carry `count` (or nothing).
   id = node.id || node.item || node.fluid
   if (typeof id === 'string') {
     out.push({
@@ -218,10 +285,63 @@ function collectStacks(node, out) {
     return
   }
 
-  // Nested shapes: {item:{id:...}}, {value:[...]}, shaped-crafting `key` maps.
   keys = Object.keys(node)
   for (i = 0; i < keys.length; i++) {
     if (keys[i] === 'type') continue
-    collectStacks(node[keys[i]], out)
+    collectLeaf(node[keys[i]], out)
+  }
+}
+
+// Sequenced assembly's `sequence` is a list of STEP objects (each its own little
+// recipe with `ingredients`/`results`), not plain ingredient slots.
+function collectSequence(node, out) {
+  var i
+  if (!Array.isArray(node)) return
+  for (i = 0; i < node.length; i++) {
+    collectAndList(node[i].ingredients, out)
+    collectSlot(node[i].ingredient, out)
+  }
+}
+
+// Old unconditional flatten, kept only for outputs (see outputsOf above).
+function collectFlat(node, out) {
+  var i
+  var keys
+  var id
+
+  if (node === undefined || node === null) return
+
+  if (typeof node === 'string') {
+    out.push({ id: node, fluid: false })
+    return
+  }
+
+  if (Array.isArray(node)) {
+    for (i = 0; i < node.length; i++) collectFlat(node[i], out)
+    return
+  }
+
+  if (typeof node !== 'object') return
+
+  if (typeof node.tag === 'string') {
+    out.push({ id: '#' + node.tag, tag: true, fluid: node.amount !== undefined })
+    return
+  }
+
+  id = node.id || node.item || node.fluid
+  if (typeof id === 'string') {
+    out.push({
+      id: id,
+      count: node.count || 1,
+      fluid: node.amount !== undefined,
+      chance: node.chance
+    })
+    return
+  }
+
+  keys = Object.keys(node)
+  for (i = 0; i < keys.length; i++) {
+    if (keys[i] === 'type') continue
+    collectFlat(node[keys[i]], out)
   }
 }

@@ -140,7 +140,7 @@
     <label class="chk"><input type="checkbox" id="onlyTracked" checked> Create &amp; addons only</label>
     <label class="chk" title="Hide items whose only machine is a Mechanical Crafter or Stonecutter. They're fully automatable — this is just to focus on the more interesting builds."><input type="checkbox" id="hideGeneric"> Specific machines only</label>
     <label class="chk"><input type="checkbox" id="hideManual" checked> Hide unautomatable</label>
-    <label class="chk" title="Hide items that are automatable but whose chain bottoms out at a mined input (zinc). Shown by default — you're mining it with a drill."><input type="checkbox" id="hideMined"> Hide needs-mining</label>
+    <label class="chk" title="Hide items that are automatable but whose chain bottoms out at something you dig up. Shown by default, since you do mine them."><input type="checkbox" id="hideMined"> Hide needs-mining</label>
     <button id="share" class="primary">Copy share link</button>
     <button id="export">Export</button>
     <button id="import">Import</button>
@@ -159,6 +159,9 @@ const data = window.AUTOMATION_DATA
 // Machines that make almost anything (Mechanical Crafter, Stonecutter). Comes from
 // the build so the names live in exactly one place.
 const GENERIC = new Set(data.genericMachines || [])
+// Names the mined seeds in tooltips. Comes from the build so adding one to seeds.js
+// updates the wording rather than leaving it saying "zinc" forever.
+const MINED_LABEL = (data.minedSeeds || []).join(', ') || 'a mined resource'
 let progress = JSON.parse(localStorage.getItem(KEY) || '{}')
 let rows = []
 
@@ -219,6 +222,7 @@ function buildRows() {
         machines: new Set(i.machines),
         auto: i.auto,
         needsMining: i.needsMining,
+        minedVia: new Set(),
         seed: i.seed,
         primary: i.primary,
         members: [],
@@ -233,11 +237,13 @@ function buildRows() {
     // if any variant that IS automatable depends on mining.
     if (i.auto) row.auto = true
     if (i.auto && i.needsMining) row.needsMining = true
+    for (const m of i.minedVia || []) row.minedVia.add(m)
   }
 
   const out = []
   for (const row of map.values()) {
     row.machines = [...row.machines].sort()
+    row.minedVia = [...row.minedVia].sort()
     row.primary = row.machines.find(m => !GENERIC.has(m)) || row.machines[0]
     // Name a folded family after the shared part, not whichever colour sorted first.
     if (row.members.length > 1 && row.variants.length) {
@@ -315,7 +321,8 @@ function card(r) {
   const sub = r.seed ? r.seed : r.machines.join(', ')
   const tip = (n > 1 ? r.members.join('\n') : r.members[0]) +
     (!r.auto ? '\n— no automatable recipe (needs mining or loot)'
-      : r.needsMining ? '\n— automatable, but its chain needs a mined input (zinc)' : '')
+      : r.needsMining ? '\n— automatable, but its chain needs a hand-mined input: ' +
+        (r.minedVia.length ? r.minedVia.join(', ') : MINED_LABEL) : '')
 
   let badge = ''
   if (!r.auto) badge = ' <b class="tag">manual</b>'

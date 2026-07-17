@@ -19,24 +19,23 @@ const SEEDS = { ...FARMED, ...MINED }
 // real, specific build.
 const GENERIC_MACHINES = new Set(['Mechanical Crafter'])
 
-// Variant prefixes. Most of the item list is the same handful of things repeated
-// per colour and per wood, so these get folded into one row on the site.
+// Variant prefixes to fold into one row. Deliberately ONLY colours and wood types:
+// those are cosmetic, and every variant automates the same way, so collapsing them
+// is safe. Material prefixes (copper/brass/andesite/stone/...) are intentionally NOT
+// here — the material *is* the recipe chain, so an "Ingot" row folding brass and zinc
+// together, or a "Casing" row mixing an auto andesite casing with a mined brass one,
+// would hide exactly the distinction this tool exists to show. Verified: folding
+// materials created 37 rows that mixed automatable and manual variants.
 // Longest first — "light_blue" must beat "light".
 const VARIANTS = [
-  'light_blue', 'light_gray', 'dark_oak', 'polished_deepslate', 'polished_blackstone',
-  'polished_andesite', 'polished_granite', 'polished_diorite', 'cobbled_deepslate',
+  'light_blue', 'light_gray', 'dark_oak',
   'stripped_oak', 'stripped_spruce', 'stripped_birch', 'stripped_jungle',
   'stripped_acacia', 'stripped_dark_oak', 'stripped_mangrove', 'stripped_cherry',
   'stripped_crimson', 'stripped_warped', 'stripped_bamboo',
   'white', 'orange', 'magenta', 'yellow', 'lime', 'pink', 'gray', 'cyan',
   'purple', 'blue', 'brown', 'green', 'red', 'black',
   'oak', 'spruce', 'birch', 'jungle', 'acacia', 'mangrove', 'cherry', 'bamboo',
-  'crimson', 'warped',
-  'stone', 'granite', 'diorite', 'andesite', 'deepslate', 'tuff', 'calcite',
-  'blackstone', 'basalt', 'sandstone', 'red_sandstone', 'quartz', 'purpur',
-  'prismarine', 'nether_brick', 'end_stone', 'mud_brick', 'brick', 'copper',
-  'iron', 'gold', 'golden', 'diamond', 'netherite', 'leather', 'chainmail',
-  'zinc', 'brass'
+  'crimson', 'warped'
 ].sort((a, b) => b.length - a.length)
 
 // "minecraft:oak_stairs" -> family "minecraft:stairs", variant "oak".
@@ -199,6 +198,24 @@ function main() {
   console.log(`Automatable: ${autoFarmed.size} hands-off, ${auto.size} once mined ` +
     `input(s) are supplied (+${auto.size - autoFarmed.size}).`)
 
+  // Work out WHICH mined resource each item actually needs, by re-solving with that
+  // one seed held back. Anything that drops out depended on it. Without this the
+  // tooltip can only name the whole mined set, which is wrong for any item that
+  // needs just one of them.
+  const blame = new Map()
+  for (const id of Object.keys(MINED)) {
+    const without = { ...SEEDS }
+    delete without[id]
+    const reachable = solve(dump.recipes, tags, without)
+    const name = prettify(id).toLowerCase()
+    for (const item of auto) {
+      if (!reachable.has(item)) {
+        if (!blame.has(item)) blame.set(item, [])
+        blame.get(item).push(name)
+      }
+    }
+  }
+
   // One entry per craftable item, listing every way to make it.
   const items = new Map()
 
@@ -245,6 +262,10 @@ function main() {
         // Automatable, but only because something in its chain gets mined.
         needsMining: (auto.has(i.id) || SEEDS[i.id] !== undefined) &&
                      !(autoFarmed.has(i.id) || FARMED[i.id] !== undefined),
+        // Which mined resource(s) it actually depends on. Empty when an item has
+        // alternative routes through different mined seeds, so no single one is
+        // load-bearing on its own.
+        minedVia: blame.get(i.id) || [],
         seed: SEEDS[i.id] || null,
         family: fam.family,
         variant: fam.variant
@@ -267,6 +288,8 @@ function main() {
     fingerprint: fingerprint,
     // Exported so the site doesn't hardcode these names in a second place.
     genericMachines: [...GENERIC_MACHINES],
+    // Plain names of the mined seeds, for tooltip wording.
+    minedSeeds: Object.keys(MINED).map(id => prettify(id).toLowerCase()),
     items: list
   }
 

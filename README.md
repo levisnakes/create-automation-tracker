@@ -38,8 +38,8 @@ node build.js
 
 `seeds.js` lists base resources obtainable without crafting, in two groups:
 
-- **farmed** — hands-off. Cobble gens, tree farms, crop farms, mob farms.
-- **mined** — you dig it up and feed it in. Currently just zinc.
+- **farmed** — hands-off. Cobble gens, tree farms, crop farms, animal breeding pens.
+- **mined** — you dig it up and feed it in. Zinc, netherrack, copper, redstone.
 
 From those, the solver in `build.js` marks an item automatable if any recipe makes it
 from inputs that are themselves automatable, repeating until nothing new appears.
@@ -55,8 +55,7 @@ badge. So the flag is derived, never hand-maintained — move an entry between `
 and `mined` in `seeds.js`, rebuild, and everything downstream re-flags itself.
 
 These items are still automatable: the machines are fully automated, only the raw
-supply isn't. Zinc alone accounts for **135 items** — the whole brass tree, since brass
-gates brass casings and casings gate a big slice of Create.
+supply isn't.
 
 ### Why is X manual?
 
@@ -73,20 +72,48 @@ output didn't change:
 
 - **Iron**: cobble -(mill)-> gravel -(wash)-> iron nugget.
 - **Gold**: cobble -> gravel -> sand -(wash)-> clay -> terracotta -(mill)-> red sand
-  -(wash)-> gold nugget.
+  -(wash)-> gold nugget. There's also a faster, fully deterministic route that skips
+  sand/clay entirely: cobble -> diorite -(craft w/ quartz)-> granite -(mill)-> red
+  sand, all 100% guaranteed. Only the final wash step (red sand -> gold nugget,
+  0.125% for 3) is random — everything upstream of it is unlimited on demand.
+- **Quartz** is on the `farmed` list as piglin bartering. It used to be seeded under
+  the (wrong) id `minecraft:nether_quartz` — a silent no-op for a long time, since
+  that id doesn't exist (the ore block is `nether_quartz_ore`, the item is plain
+  `quartz`). Fixed, and it matters now: quartz used to also be reachable via crushing
+  guardian-farm prismarine crystals, but that route is gone (see below), so bartering
+  is its only remaining farmed source. Losing it drops the whole granite/red-sand/
+  gold-washing chain, plus rose quartz and precision mechanisms, to manual.
 
-So no iron golem or piglin farm is needed for either. What genuinely does need a seed:
+### Hostile-mob grinders are ruled out
 
-- **Copper** — only from ore or veridium, both mined, so it needs a drowned farm.
-- **Nether quartz / soul sand** — piglin bartering, which isn't a recipe and so can't
-  be derived. Drop them and rose quartz and precision mechanisms go manual.
-- **Flowers** assume a bonemeal farm; the whole dye chain hangs off it.
+No spawner/grinder farms for skeletons, spiders, creepers, zombies, endermen, blazes,
+ghasts, phantoms, guardians, witches, drowned, or slimes — not "not yet", a standing
+constraint, same as the missing blaze spawner. Their seeds were removed entirely from
+`farmed` rather than commented out, so a future pass doesn't quietly revive one.
+Passive animal breeding (chicken/cow/pig/sheep/rabbit/bee/squid) is a different thing —
+no grinder needed — and stays.
 
-### Zinc is the one hard bottleneck
+This had a bigger blast radius than expected, because two of those farms turned out to
+be load-bearing for things with no other route:
 
-Nothing renewable produces zinc — only zinc ore and asurine, both mined. It's the sole
-entry in the `mined` group, and it's why the brass tree carries the badge. If you ever
-find a renewable zinc source, move it to `farmed` and 135 items lose the badge.
+- **Copper** — drowned farm was its only farmed source. Moved to `mined`: ore/veridium
+  mining is still on the table even though the farm isn't.
+- **Redstone** — the witch farm was its only route too. Every recipe for it otherwise
+  bottoms out at redstone/deepslate redstone ore. Also moved to `mined`, rather than
+  left to collapse to manual and take redstone contacts/links (and a large share of
+  Create automation) down with it.
+
+Two other witch-farm seeds (sugar, glass_bottle) turned out to be redundant — both
+already had independent farmed routes (sugar cane, and glass/honey bottle emptying)
+that had nothing to do with the witch farm — so removing them changed nothing.
+
+### Zinc, netherrack, copper, and redstone all need mining
+
+None of these are renewable in this pack — no generator or farm produces any of them.
+Zinc gates the whole brass tree; netherrack gates blaze cakes and Big Cannons' bronze
+line; copper and redstone each gate a wide slice of vanilla/Create recipes on their own.
+If a renewable source ever turns up for one, move it to `farmed` and everything
+downstream loses the mined badge automatically.
 
 Edit the file, re-run `node build.js`, nothing else changes.
 
@@ -96,7 +123,8 @@ Edit the file, re-run `node build.js`, nothing else changes.
 - Progress saves to your browser's localStorage automatically.
 - Filter by mod, machine, or status; group by machine (what to build) or by mod.
 
-The toggles narrow 2240 items to ~770 rows by default:
+The toggles narrow 2240 items to ~965 rows by default (numbers shift as `seeds.js`
+changes — run `node build.js` and read its own summary for the current count):
 
 - **Fold variants** *(on)* — collapses colour and wood variants into one row, so all
   27 stairs become "Stairs ×27". This is the big one. Ticking a folded row marks every
@@ -104,13 +132,13 @@ The toggles narrow 2240 items to ~770 rows by default:
   is always stored per item, so folding and unfolding never disagree.
 - **Create & addons only** *(on)* — hides mods with no automation angle.
 - **Hide unautomatable** *(on)* — hides the `manual` items described above.
-- **Hide needs-mining** *(off)* — hides the blue-badged items whose chain needs zinc.
-  Shown by default since you're mining it; turning it on gives the strictly hands-off
-  list (876 rows -> 770).
+- **Hide needs-mining** *(off)* — hides the blue-badged items whose chain needs a
+  mined resource (zinc, netherrack, copper, or redstone). Shown by default since
+  you're mining these; turning it on gives the strictly hands-off list.
 - **Specific machines only** *(off)* — hides items whose only machine is a Mechanical
   Crafter. They are *fully automatable* — anything a crafting table can make, a
   Mechanical Crafter can automate — so this is purely a focus tool, not a judgement
-  about what counts. Turning it on cuts 770 rows to 382.
+  about what counts.
 
 Two machines do the vanilla work, so there's no "Crafting" or "Stonecutter" group: a
 Mechanical Crafter runs any crafting-table recipe, and a Mechanical Saw runs vanilla
@@ -180,3 +208,16 @@ tick onto the wrong item. If you change mods, re-share your links.
   entry. Without that, precision mechanism looks like a way to make clocks and iron.
 - Tags arrive as `{"tag": "c:ingots/iron"}` with no leading `#`, so they must be
   flagged explicitly or they're indistinguishable from real item ids.
+- **Ingredient slots can be alternatives, not requirements.** Some recipes (e.g.
+  vanilla's `minecraft:hopper`, patched by a cross-mod compat layer to also accept
+  modded chests) define one slot as an array of options — "any wooden OR trapped
+  chest satisfies this slot" — not "you need both". The dump script used to flatten
+  every array the same way, so it read that as requiring BOTH a wooden chest and a
+  trapped chest — which is circular, since a trapped chest's own only recipe needs
+  one already. That silently blocked the hopper, hopper minecarts, and anything
+  downstream. Fixed in `kubejs/automation_dump.js`: `collectAndList` (a list of
+  required slots) is now distinct from `collectSlot` (one slot, which collapses an
+  array of alternatives into a synthetic `#anyof:...` pseudo-tag the solver already
+  knows how to satisfy). **This fix is copied to the profile but needs a `/reload`
+  to take effect** — check the log for `synthetic OR-groups` in the tag count to
+  confirm it landed, then rebuild.

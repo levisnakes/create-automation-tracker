@@ -20,10 +20,14 @@
 
 // Hands-off sources: no human in the loop.
 const farmed = {
-  // --- Generators: cobble/basalt/obsidian farms -----------------------------
+  // --- Generators: cobble/basalt/obsidian/calcite farms ----------------------
   'minecraft:cobblestone': 'Cobblestone generator',
   'minecraft:basalt': 'Basalt generator',
   'minecraft:obsidian': 'Obsidian generator (lava + water)',
+  // No recipe makes this in-pack at all (world-gen only, geodes/dripstone caves) —
+  // same situation as the blaze burner, an interaction outside the recipe system.
+  // Confirmed hands-off: a levitation + lava rig generates it directly.
+  'minecraft:calcite': 'Levitation + lava generator',
 
   // --- Fluids ---------------------------------------------------------------
   'minecraft:water': 'Infinite water source',
@@ -101,26 +105,44 @@ const farmed = {
   'minecraft:honey_bottle': 'Bee farm',
   'minecraft:ink_sac': 'Squid farm',
 
-  // --- Mob farms ------------------------------------------------------------
-  'minecraft:bone': 'Skeleton farm',
-  'minecraft:arrow': 'Skeleton farm',
-  'minecraft:string': 'Spider farm',
-  'minecraft:spider_eye': 'Spider farm',
-  'minecraft:gunpowder': 'Creeper farm',
-  'minecraft:rotten_flesh': 'Zombie farm',
-  'minecraft:slime_ball': 'Slime farm',
-  'minecraft:ender_pearl': 'Enderman farm',
-  'minecraft:blaze_rod': 'Blaze farm',
-  'minecraft:ghast_tear': 'Ghast farm',
-  'minecraft:phantom_membrane': 'Phantom farm',
+  // --- Mob farms: RULED OUT ---------------------------------------------------
+  // No hostile-mob grinder/spawner setups available. This isn't "off for now",
+  // it's a standing constraint like the blaze spawner — removed entirely rather
+  // than left commented, so a future pass doesn't accidentally revive one before
+  // an actual farm exists. Passive animal BREEDING pens are a different thing
+  // (no grinder/spawner needed) and stay in the Animal farms section above.
+  //
+  // Removed: skeleton farm (bone, arrow), spider farm (string, spider_eye),
+  // creeper farm (gunpowder), zombie farm (rotten_flesh), slime farm (slime_ball),
+  // enderman farm (ender_pearl), blaze farm (blaze_rod — same constraint as the
+  // blaze burner below), ghast farm (ghast_tear), phantom farm
+  // (phantom_membrane), guardian farm (prismarine_shard, prismarine_crystals),
+  // witch farm (redstone, glowstone_dust, sugar, glass_bottle), drowned farm
+  // (copper_ingot — moved to `mined` below, since ore mining is still on the
+  // table even though the farm isn't).
+  //
+  // Ripple effect worth knowing about: prismarine_crystals was the only farmed
+  // route to quartz, which the granite -> red_sand -> gold_nugget chain runs
+  // through. With guardian farm gone, quartz falls back to the piglin-bartering
+  // seed further down — bartering isn't a grinder, so it's still in scope.
+  //
+  // Not a mob farm — stays: snow golem "farm" (snowball) is just placing snow
+  // blocks under a golem, no spawner/grinder involved. Budding amethyst
+  // (amethyst_shard) is geological, not mob-derived at all.
   'minecraft:snowball': 'Snow golem farm',
-  'minecraft:prismarine_shard': 'Guardian farm',
-  'minecraft:prismarine_crystals': 'Guardian farm',
   'minecraft:amethyst_shard': 'Budding amethyst farm',
 
   // Every recipe for these is an ore-crushing byproduct, so the solver can't reach
   // them from a cobble gen — but an XP farm produces them directly, no crafting.
   'create:experience_nugget': 'XP farm',
+
+  // NOT seeded: create:blaze_burner. You get one by using an empty burner ON a
+  // blaze — an interaction, not a recipe, so the solver can never derive it
+  // regardless. A deployer could do this in a blaze farm, but there's no blaze
+  // spawner available in this pack/world, so it's off the table. Leave this
+  // commented until a blaze spawner turns up. Gates the Cannon Welder, which
+  // stays MANUAL as a result — its brass/zinc dependency alone isn't the blocker.
+  // 'create:blaze_burner': 'Deployer capturing blazes at a blaze spawner',
 
   // --- Metals ---------------------------------------------------------------
   // Iron and gold are deliberately NOT seeded: the solver derives them from the
@@ -128,22 +150,23 @@ const farmed = {
   //   iron: cobble -(mill)-> gravel -(wash)-> iron nugget
   //   gold: cobble -> gravel -> sand -(wash)-> clay -> terracotta -(mill)->
   //         red sand -(wash)-> gold nugget
-  // Copper has no such path — it only comes from ore or veridium, both mined —
-  // so it needs a real farm. Remove this and the whole copper tree goes manual.
-  'minecraft:copper_ingot': 'Drowned farm',
+  // Copper had no OTHER farmed path — only ore or veridium, both mined — so with
+  // the drowned farm ruled out above, it moved to `mined` below instead of
+  // dropping to manual. Ore mining is still on the table; grinding drowned isn't.
 
-  // --- Witch farm drops -----------------------------------------------------
-  'minecraft:redstone': 'Witch farm',
-  'minecraft:glowstone_dust': 'Witch farm',
-  'minecraft:sugar': 'Witch farm',
-  'minecraft:glass_bottle': 'Witch farm',
-
-  // --- Piglin bartering (gold is derivable from a cobble gen, so this works) --
-  // Bartering isn't a recipe, so these can't be derived. Drop them if you don't
-  // want to count it — nether_quartz has no other source, so rose quartz and
-  // precision mechanisms would become manual.
-  'minecraft:nether_quartz': 'Piglin bartering',
-  'minecraft:soul_sand': 'Piglin bartering'
+  // --- Piglin bartering ------------------------------------------------------
+  // A trade mechanic, not a mob grinder, so it's still in scope even with mob
+  // farms ruled out. Bartering isn't a recipe, so these can't be derived any
+  // other way.
+  //
+  // Quartz is back here (previously removed as redundant, since prismarine
+  // crystals from the guardian farm ALSO produced it at 100%). With the guardian
+  // farm gone, this is quartz's only remaining farmed route — and it's
+  // load-bearing: diorite -> granite -> red_sand (the whole gold-washing chain)
+  // runs through quartz. Drop this and that chain, plus rose quartz and
+  // precision mechanisms, all fall back to MANUAL.
+  'minecraft:quartz': 'Piglin bartering',
+  'minecraft:soul_sand': 'Piglin bartering',
 }
 
 // Dug up and fed in by hand. The machines downstream are still fully automated —
@@ -154,7 +177,24 @@ const farmed = {
 // slice of Create. Mining it with a drill is the call here, so brass is automatable
 // but everything downstream carries the "needs mining" badge.
 const mined = {
-  'create:zinc_ingot': 'Mined with a drill'
+  'create:zinc_ingot': 'Mined with a drill',
+
+  // Not renewable — no generator makes it, you haul it out of the nether. Blocks
+  // the empty blaze burner, the blaze cake chain, and Big Cannons' whole bronze line.
+  'minecraft:netherrack': 'Mined in the nether',
+
+  // Was 'Drowned farm' in `farmed` — moved here once hostile-mob grinders were
+  // ruled out. Ore/veridium mining is still fine, so copper stays automatable,
+  // just flagged like zinc and netherrack rather than dropping to manual.
+  'minecraft:copper_ingot': 'Mined (ore or veridium)',
+
+  // Was 'Witch farm' in `farmed`. Unlike sugar/glass_bottle (which turned out to
+  // have other farmed routes and are unaffected), redstone genuinely has no
+  // farm-only path in this pack — every recipe bottoms out at redstone ore or
+  // deepslate redstone ore. Without a witch farm, mining is the only way in, so
+  // it moves here rather than collapsing to manual — which would otherwise take
+  // out redstone contacts/links and a large share of Create automation with it.
+  'minecraft:redstone': 'Mined (redstone/deepslate redstone ore)'
 }
 
 module.exports = { farmed, mined }
